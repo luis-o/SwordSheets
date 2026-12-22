@@ -1,5 +1,5 @@
 /**
- * SmartSword — scheduling engine (pure functions, no Apps Script services).
+ * SwordSheets — scheduling engine (pure functions, no Apps Script services).
  *
  * Dates are "day numbers": whole days since 1970-01-01 (UTC). This keeps all
  * arithmetic free of time-zone problems. Conversion to/from sheet values lives
@@ -244,7 +244,7 @@ function SS_SCHED_FACTORY_() {
       else unknown[nm] = (unknown[nm] || []).concat(t.id);
     });
     Object.keys(unknown).forEach(function (nm) {
-      warnings.push('Calendar "' + nm + '" is not in SmartSword Settings (rows ' + unknown[nm].slice(0, 5).join(', ') +
+      warnings.push('Calendar "' + nm + '" is not in SwordSheets Settings (rows ' + unknown[nm].slice(0, 5).join(', ') +
         (unknown[nm].length > 5 ? '…' : '') + ') — using the default working days');
     });
 

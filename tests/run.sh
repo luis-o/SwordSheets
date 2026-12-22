@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs every SmartSword test with Node. Usage: bash tests/run.sh
+# Runs every SwordSheets test with Node. Usage: bash tests/run.sh
 cd "$(dirname "$0")" || exit 1
 fail=0
 for t in test_*.js; do

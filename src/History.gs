@@ -1,5 +1,5 @@
 /**
- * SmartSword — cell history, row comments and the installable edit trigger.
+ * SwordSheets — cell history, row comments and the installable edit trigger.
  */
 
 var HISTORY_HEADERS_ = ['Timestamp', 'User', 'Sheet ID', 'Sheet', 'Row ID', 'Task', 'Field', 'Old value', 'New value'];
@@ -114,10 +114,10 @@ function handleEdit(e) {
     if (needsRecalc) {
       var ctx2 = recalc_(sheet, hints);
       if (structural || ctx2.levelChanged) applyStructure_(ctx2);
-      if (ctx2.warnings.length) SpreadsheetApp.getActive().toast(ctx2.warnings.slice(0, 5).join('\n'), 'SmartSword', 8);
+      if (ctx2.warnings.length) SpreadsheetApp.getActive().toast(ctx2.warnings.slice(0, 5).join('\n'), 'SwordSheets', 8);
     }
   } catch (err) {
-    SpreadsheetApp.getActive().toast(String(err.message || err), 'SmartSword error', 8);
+    SpreadsheetApp.getActive().toast(String(err.message || err), 'SwordSheets error', 8);
   } finally {
     lock.releaseLock();
   }
@@ -129,7 +129,7 @@ function handleEdit(e) {
 
 function getRowDetails() {
   var sheet = SpreadsheetApp.getActiveSheet();
-  if (!isProjectSheet_(sheet)) return { error: 'Open a SmartSword project sheet and select a row.' };
+  if (!isProjectSheet_(sheet)) return { error: 'Open a SwordSheets project sheet and select a row.' };
   var range = sheet.getActiveRange();
   var row = range ? range.getRow() : 0;
   if (row < 2) return { error: 'Select a task row.', sheetName: sheet.getName() };
@@ -208,7 +208,7 @@ function settingsEdited_() {
     var n = refreshAllProjects_();
     SpreadsheetApp.getActive().toast('Settings saved — ' + n + ' project schedule(s) updated.', SS.APP_NAME, 4);
   } catch (err) {
-    SpreadsheetApp.getActive().toast(String(err.message || err), 'SmartSword error', 8);
+    SpreadsheetApp.getActive().toast(String(err.message || err), 'SwordSheets error', 8);
   } finally {
     lock.releaseLock();
   }

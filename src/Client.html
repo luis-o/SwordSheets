@@ -2,7 +2,7 @@
 <div class="busy" id="busy"></div>
 <div class="modal-back" id="modalBack"><div class="modal" id="modal"></div></div>
 <script>
-/* SmartSword shared client helpers. Dates are day numbers (days since 1970-01-01, UTC). */
+/* SwordSheets shared client helpers. Dates are day numbers (days since 1970-01-01, UTC). */
 var SW = (function () {
   var pending = 0;
   function busy(delta) {
@@ -141,7 +141,7 @@ var SW = (function () {
       }).join('') +
       '</div>' +
       (parent ? '<p class="note">Parent row: dates, duration and % complete roll up from its children.</p>' : '') +
-      (t.driven ? '<p class="note">Start comes from the predecessors. If you change it, SmartSword keeps the link and adjusts its lag (e.g. 6 → 6+3).</p>' : '') +
+      (t.driven ? '<p class="note">Start comes from the predecessors. If you change it, SwordSheets keeps the link and adjusts its lag (e.g. 6 → 6+3).</p>' : '') +
       (parent ? '<p class="note">Predecessors on a parent row apply to every task inside it (FS or SS).</p>' : '') +
       '<datalist id="swPeople">' + people(data).map(function (p) { return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
       '<div class="actions">' +

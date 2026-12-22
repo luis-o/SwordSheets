@@ -1,5 +1,5 @@
 /**
- * SmartSword — forms. A form adds a row to a project sheet. Forms can be filled
+ * SwordSheets — forms. A form adds a row to a project sheet. Forms can be filled
  * inside the spreadsheet, or shared as a web page once the script is deployed
  * as a web app (Deploy › New deployment › Web app).
  */
@@ -138,12 +138,12 @@ function submitForm(id, values) {
 function doGet(e) {
   var id = e && e.parameter && e.parameter.form;
   if (!id) {
-    return HtmlService.createHtmlOutput('<p style="font-family:sans-serif">SmartSword: no form selected.</p>')
-      .setTitle('SmartSword');
+    return HtmlService.createHtmlOutput('<p style="font-family:sans-serif">SwordSheets: no form selected.</p>')
+      .setTitle('SwordSheets');
   }
   var t = HtmlService.createTemplateFromFile('Form');
   t.formId = String(id).replace(/[^A-Za-z0-9-]/g, '');
   t.mode = 'web';
-  return t.evaluate().setTitle('SmartSword form')
+  return t.evaluate().setTitle('SwordSheets form')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }

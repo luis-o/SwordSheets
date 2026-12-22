@@ -68,7 +68,7 @@
           : '<b>' + esc(x.field) + '</b> <span class="chg">' + (x.oldValue ? '<s>' + esc(x.oldValue) + '</s> → ' : '') + esc(x.newValue || '(empty)') + '</span>';
         return '<div class="item">' + SW.avatar(x.user) + '<div class="body"><span class="who">' + esc(SW.displayName(x.user)) + '</span> <span class="when">' + esc(x.when) + '</span>' +
           '<div class="text">' + what + '</div></div></div>';
-      }).join('') : '<p class="faint">No recorded changes. Make sure SmartSword › Enable history & auto-scheduling is on.</p>';
+      }).join('') : '<p class="faint">No recorded changes. Make sure SwordSheets › Enable history & auto-scheduling is on.</p>';
     }
     root.innerHTML = h;
     var ta = document.getElementById('ctext');

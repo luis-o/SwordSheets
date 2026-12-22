@@ -1,10 +1,15 @@
 /**
- * SmartSword — Smartsheet-style project management on Google Sheets.
+ * SwordSheets — Smartsheet-style project management on Google Sheets.
  * Menu, dialogs and dashboard data.
  */
 
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
+  // Rename the settings sheet left over from the old name (SmartSword).
+  try {
+    var old = SpreadsheetApp.getActive().getSheetByName(SS.OLD_SETTINGS_SHEET);
+    if (old && !SpreadsheetApp.getActive().getSheetByName(SS.SETTINGS_SHEET)) old.setName(SS.SETTINGS_SHEET);
+  } catch (e) { /* not critical */ }
   ui.createMenu(SS.APP_NAME)
     .addItem('New project sheet', 'menuNewProject')
     .addItem('Make this sheet a project', 'menuConvertSheet')
@@ -80,7 +85,7 @@ function menuConvertSheet() {
     if (n === SS.SETTINGS_SHEET || n.indexOf('_SS_') === 0) throw new Error('Pick one of your own sheets.');
     var ui = SpreadsheetApp.getUi();
     var ok = ui.alert('Make "' + n + '" a project',
-      'Row 1 is treated as headers. Missing SmartSword columns (' +
+      'Row 1 is treated as headers. Missing SwordSheets columns (' +
       SS.COLUMNS.map(function (c) { return c.header; }).join(', ') +
       ') are added at the end. Existing columns are kept. Continue?', ui.ButtonSet.OK_CANCEL);
     if (ok !== ui.Button.OK) return;
@@ -97,14 +102,14 @@ function menuImport() {
     var src = SpreadsheetApp.getActiveSheet();
     var n = src.getName();
     if (n === SS.SETTINGS_SHEET || n.indexOf('_SS_') === 0) throw new Error('Open the sheet that holds the plan you want to import.');
-    if (isProjectSheet_(src)) throw new Error('"' + n + '" is already a SmartSword project.');
+    if (isProjectSheet_(src)) throw new Error('"' + n + '" is already a SwordSheets project.');
     var ui = SpreadsheetApp.getUi();
     var r = ui.prompt('Import plan',
-      'Copies "' + n + '" into a new SmartSword project sheet. The original sheet is not changed.\n\n' +
+      'Copies "' + n + '" into a new SwordSheets project sheet. The original sheet is not changed.\n\n' +
       'Row 1 must hold the headers. Predecessors are read as row numbers (as in Smartsheet) and the hierarchy ' +
       'comes from a Level or WBS column.\n\nName of the new project sheet:', ui.ButtonSet.OK_CANCEL);
     if (r.getSelectedButton() !== ui.Button.OK) return;
-    var name = r.getResponseText().trim() || n + ' (SmartSword)';
+    var name = r.getResponseText().trim() || n + ' (SwordSheets)';
     if (SpreadsheetApp.getActive().getSheetByName(name)) throw new Error('A sheet named "' + name + '" already exists.');
     var res = withLock_(function () { return importPlan_(src, name); });
     installTriggers();
@@ -113,7 +118,7 @@ function menuImport() {
     var msg = res.tasks + ' tasks imported. Columns matched: ' + res.mapped.join(', ') + '. ' +
       res.extras + ' other columns copied as custom columns.\n\n';
     msg += leaves.length
-      ? leaves.length + ' task(s) got different dates from the source when SmartSword re-ran the schedule ' +
+      ? leaves.length + ' task(s) got different dates from the source when SwordSheets re-ran the schedule ' +
         'First ones:\n' +
         leaves.slice(0, 8).map(function (c) { return '• ' + c.id + ' ' + c.name.slice(0, 40) + ': ' + c.from + '  ⇒  ' + c.to; }).join('\n')
       : 'All dates match the source plan.';
@@ -206,7 +211,7 @@ function menuApplySettings() {
 function menuFormBuilder() {
   guard_(function () {
     var out = HtmlService.createTemplateFromFile('FormBuilder').evaluate().setWidth(980).setHeight(720);
-    SpreadsheetApp.getUi().showModalDialog(out, 'SmartSword forms');
+    SpreadsheetApp.getUi().showModalDialog(out, 'SwordSheets forms');
   });
 }
 

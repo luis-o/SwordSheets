@@ -1,4 +1,4 @@
-# SmartSword
+# SwordSheets
 
 Smartsheet-style project management built on Google Sheets + Apps Script.
 
@@ -9,17 +9,17 @@ Smartsheet-style project management built on Google Sheets + Apps Script.
 | Project grid with ID, hierarchy (Level), Assignee, Status, Priority, Start/End/Duration, Predecessors, % Complete, Notes, plus any custom columns you add | Project sheets |
 | Auto-scheduling: working-day calendar and holidays, dependencies `FS/SS/FF/SF` with lag (`3`, `5SS+2`, `7FF-1`), parent roll-ups (dates and duration-weighted %), loop detection | On every edit |
 | Indent/outdent with collapsible row groups, bold parent rows, overdue highlighting, status/priority colours | Menu and sheet formatting |
-| **Grid**: a spreadsheet-style editor. Type in any cell and every dependent task, parent roll-up and forecast updates instantly, with the moved cells flashing their shift (`+3d`). The selected row's predecessors and successors are highlighted. Has a formula bar, dropdowns for Status, Priority and Calendar, undo, indent/outdent, and insert/delete row | SmartSword › Grid |
-| **Roadmap**: one swimlane per phase, ETA bars with plan/baseline outlines, slip badges, dependency arrows, critical path, and the project's expected finish compared with plan or baseline | SmartSword › Roadmap |
+| **Grid**: a spreadsheet-style editor. Type in any cell and every dependent task, parent roll-up and forecast updates instantly, with the moved cells flashing their shift (`+3d`). The selected row's predecessors and successors are highlighted. Has a formula bar, dropdowns for Status, Priority and Calendar, undo, indent/outdent, and insert/delete row | SwordSheets › Grid |
+| **Roadmap**: one swimlane per phase, ETA bars with plan/baseline outlines, slip badges, dependency arrows, critical path, and the project's expected finish compared with plan or baseline | SwordSheets › Roadmap |
 | **ETA forecasting**: Expected Start/End from today's date and % complete, carried through every dependency; Variance and Float (slack) columns; refreshed every morning | Automatic |
-| **Baselines**: save the plan, measure slip against it, and re-plan late work from the ETAs | SmartSword › Baseline & forecast |
-| **Gantt**: zoom by days, weeks or months, critical-path highlighting, a hatched tail on late bars showing the ETA, dependency arrows, today line, drag a bar to move it or drag its right edge to resize, collapse/expand, add subtasks | SmartSword › Gantt view |
-| **Cards** (Kanban): group by Status, Priority or Assignee, drag between lanes, quick add, filters | SmartSword › Card view |
-| **Calendar**: month view with bars that span days, drag to reschedule, click a day to add a task | SmartSword › Calendar view |
-| **Dashboard**: KPIs, timeline progress compared with time elapsed, status/assignee/priority breakdowns, overdue and due-soon lists, activity feed | SmartSword › Dashboard |
-| **Row details**: a sidebar that follows your selection, with comments and a per-row change history | SmartSword › Row details & comments |
+| **Baselines**: save the plan, measure slip against it, and re-plan late work from the ETAs | SwordSheets › Baseline & forecast |
+| **Gantt**: zoom by days, weeks or months, critical-path highlighting, a hatched tail on late bars showing the ETA, dependency arrows, today line, drag a bar to move it or drag its right edge to resize, collapse/expand, add subtasks | SwordSheets › Gantt view |
+| **Cards** (Kanban): group by Status, Priority or Assignee, drag between lanes, quick add, filters | SwordSheets › Card view |
+| **Calendar**: month view with bars that span days, drag to reschedule, click a day to add a task | SwordSheets › Calendar view |
+| **Dashboard**: KPIs, timeline progress compared with time elapsed, status/assignee/priority breakdowns, overdue and due-soon lists, activity feed | SwordSheets › Dashboard |
+| **Row details**: a sidebar that follows your selection, with comments and a per-row change history | SwordSheets › Row details & comments |
 | **Cell history**: who changed what and when (`_SS_History`, a hidden sheet) | Installable onEdit trigger |
-| **Forms**: a builder (fields, labels, required fields, defaults, hidden values) that fills in rows from inside the sheet or through a shareable web-app link | SmartSword › Forms |
+| **Forms**: a builder (fields, labels, required fields, defaults, hidden values) that fills in rows from inside the sheet or through a shareable web-app link | SwordSheets › Forms |
 
 ## Install (copy and paste)
 
@@ -42,14 +42,14 @@ Smartsheet-style project management built on Google Sheets + Apps Script.
    | | `Form` |
 
    Also replace the contents of `appsscript.json` with `src/appsscript.json`. Change `timeZone` there if you need to (dates follow the spreadsheet's own time zone).
-4. Click **Save**, then reload the spreadsheet. A **SmartSword** menu appears.
-5. Run **SmartSword › New project sheet**, accept the authorization prompt and choose **Yes** to sample tasks. This also turns on history and auto-scheduling (the installable edit trigger).
+4. Click **Save**, then reload the spreadsheet. A **SwordSheets** menu appears.
+5. Run **SwordSheets › New project sheet**, accept the authorization prompt and choose **Yes** to sample tasks. This also turns on history and auto-scheduling (the installable edit trigger).
 
 To share forms by link: in Apps Script use **Deploy › New deployment › Web app**, execute as *Me*, and choose who has access. After that the form builder shows a link for each form.
 
 ## How scheduling works (Smartsheet rules)
 
-- Durations are in **working days**. Set working days and holidays in the **SmartSword Settings** sheet. A duration of `0` makes a milestone.
+- Durations are in **working days**. Set working days and holidays in the **SwordSheets Settings** sheet. A duration of `0` makes a milestone.
 - If you edit Start, End is recalculated from Duration. If you edit End, Duration is recalculated. If you edit Duration, End is recalculated.
 - A task with predecessors gets its Start from them. Add lag to shift it, for example `4FS+2`.
 - **Typing or dragging a Start date on a task driven by predecessors keeps the link and changes its lag** so the task lands on that date (`6` becomes `6+3`; dragging back restores `6`). Smartsheet deletes the link instead. The change is shown in the views and written to the history log.
@@ -61,7 +61,7 @@ To share forms by link: in Apps Script use **Deploy › New deployment › Web a
 
 ## Grid view: editing with live dependencies
 
-SmartSword › **Grid (edit with live dependencies)** opens the project as a table that works like Sheets:
+SwordSheets › **Grid (edit with live dependencies)** opens the project as a table that works like Sheets:
 
 - **Select** a cell by clicking it, or move with the arrows, Tab, Enter, Page Up/Down and Home/End.
 - **Edit** by typing, or with Enter, F2 or a double-click. Enter saves and moves down, Tab saves and moves right, Esc cancels. Delete clears a cell, ⌘C / ⌘V copy and paste a single cell, and ⌘Z undoes.
@@ -75,7 +75,7 @@ SmartSword › **Grid (edit with live dependencies)** opens the project as a tab
 
 ## Working calendars (one per supplier)
 
-Different teams or suppliers can work different days. Set this up in **SmartSword Settings › Calendars** (columns F–I):
+Different teams or suppliers can work different days. Set this up in **SwordSheets Settings › Calendars** (columns F–I):
 
 | Calendar | Working days | Holidays (comma separated) | Also use main holidays |
 |---|---|---|---|
@@ -91,12 +91,12 @@ Different teams or suppliers can work different days. Set this up in **SmartSwor
 
 ## Importing an existing plan (Smartsheet, Excel, MS Project)
 
-Open the sheet that holds the plan (row 1 = headers) and choose **SmartSword › Import plan from this sheet**. A new project sheet is created; the source sheet is not changed.
+Open the sheet that holds the plan (row 1 = headers) and choose **SwordSheets › Import plan from this sheet**. A new project sheet is created; the source sheet is not changed.
 
 - Columns are matched by name: Task/Task Name, Start/Start Date, End/End Date/Finish, Duration (`10d`, `2w`, `4h`), Predecessors, % Complete, Status, Assigned To/Owner, Priority, Notes, Baseline Start…/Baseline Finish… Everything else is copied as custom columns.
 - Each task's ID is its source row number (sheet row 2 → ID 1), so Smartsheet predecessors such as `17FS -1d` keep working unchanged.
 - The hierarchy comes from a Level column, or from WBS numbers (`1.2.3` → level 2).
-- After the import, SmartSword re-runs the schedule and lists the tasks whose dates came out different from the source.
+- After the import, SwordSheets re-runs the schedule and lists the tasks whose dates came out different from the source.
 
 ## Forecasting (ETAs), baselines and the critical path
 
@@ -124,7 +124,7 @@ The **plan** is Start/End as scheduled above. The **forecast** is recalculated o
 ### Project layout
 
 ```
-SmartSword/
+SwordSheets/
 ├── README.md
 ├── src/                    ← everything that goes into Apps Script (source of truth)
 │   ├── appsscript.json       manifest (time zone, V8 runtime)

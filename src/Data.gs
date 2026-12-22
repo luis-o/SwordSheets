@@ -1,5 +1,5 @@
 /**
- * SmartSword — sheet data access, recalculation, structure and the API used by
+ * SwordSheets — sheet data access, recalculation, structure and the API used by
  * the Gantt / Card / Calendar / Dashboard / Form views.
  */
 
@@ -46,6 +46,8 @@ function ensureSettingsSheet_() {
   var ss = SpreadsheetApp.getActive();
   var sh = ss.getSheetByName(SS.SETTINGS_SHEET);
   if (sh) return sh;
+  sh = ss.getSheetByName(SS.OLD_SETTINGS_SHEET);
+  if (sh) return sh.setName(SS.SETTINGS_SHEET);
   sh = ss.insertSheet(SS.SETTINGS_SHEET);
   var rows = [['Setting', 'Value']];
   Object.keys(SS.DEFAULT_SETTINGS).forEach(function (k) { rows.push([k, SS.DEFAULT_SETTINGS[k]]); });
@@ -58,7 +60,7 @@ function ensureSettingsSheet_() {
   sh.setColumnWidth(2, 420);
   sh.setColumnWidth(4, 200);
   sh.getRange('A' + (rows.length + 2)).setValue(
-    'Lists are comma separated. After changing Statuses or Priorities run SmartSword › Apply settings to all projects.'
+    'Lists are comma separated. After changing Statuses or Priorities run SwordSheets › Apply settings to all projects.'
   ).setFontStyle('italic').setFontColor('#666666');
   ensureCalendarsTable_(sh);
   return sh;
@@ -168,7 +170,7 @@ function resolveSheet_(name) {
   if (isProjectSheet_(active)) return active;
   var all = getProjectSheets_();
   if (all.length) return all[0];
-  throw new Error('No SmartSword project sheet found. Use SmartSword › New project sheet first.');
+  throw new Error('No SwordSheets project sheet found. Use SwordSheets › New project sheet first.');
 }
 
 /** List of projects for view pickers. */
@@ -430,8 +432,8 @@ function formatProjectSheet_(sheet) {
     if (!col[c.key] || !(c.computed || c.optional)) return;
     body(c.key).setBackground(SS.COMPUTED_STYLE.bg).setFontColor(SS.COMPUTED_STYLE.fg);
     sheet.getRange(1, col[c.key]).setBackground('#3d444d')
-      .setNote(c.computed ? 'Calculated by SmartSword from today\'s date, % complete and dependencies. Edits are overwritten.'
-        : 'Snapshot saved by SmartSword › Set baseline.');
+      .setNote(c.computed ? 'Calculated by SwordSheets from today\'s date, % complete and dependencies. Edits are overwritten.'
+        : 'Snapshot saved by SwordSheets › Set baseline.');
   });
   ['eStart', 'eEnd', 'bStart', 'bEnd'].forEach(function (k) { if (col[k]) body(k).setNumberFormat(SS.DATE_FORMAT); });
   if (col.variance) body('variance').setNumberFormat('+0"d";-0"d";"on time"').setHorizontalAlignment('right');
@@ -502,7 +504,7 @@ function applyCalendarValidation_(sheet, colIndex1, settings) {
   var names = (settings.calendars || []).map(function (c) { return c.name; });
   if (!names.length) { rg.clearDataValidations(); return; }
   rg.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(names, true).setAllowInvalid(true)
-    .setHelpText('Working calendar for this task (SmartSword Settings › Calendars). Blank = main working days.').build());
+    .setHelpText('Working calendar for this task (SwordSheets Settings › Calendars). Blank = main working days.').build());
 }
 
 /** After the settings sheet changes: refresh dropdowns and re-run every project's schedule. */
@@ -529,19 +531,22 @@ function createProjectSheet_(name, withSample) {
     // Start the sample two weeks ago so the forecast has something to show.
     var s0 = toSerial_(cal.add(today, -10));
     var me = Session.getActiveUser().getEmail();
-    // ID, Task, Level, Assignee, Status, Priority, Start, End, Duration, Predecessors, %, Notes
-    var rows = [
-      [1, 'Planning', 0, '', '', '', '', '', '', '', '', 'Parent rows roll up dates and progress'],
-      [2, 'Kick-off meeting', 1, me, 'Complete', 'High', s0, '', 1, '', 1, ''],
-      [3, 'Gather requirements', 1, me, 'In Progress', 'High', '', '', 4, '2', 0.5, 'Running late — see Expected End'],
-      [4, 'Requirements signed off', 1, '', 'Not Started', 'Medium', '', '', 0, '3', 0, 'Milestone (duration 0)'],
-      [5, 'Execution', 0, '', '', '', '', '', '', '', '', ''],
-      [6, 'Design', 1, '', 'Not Started', 'Medium', '', '', 5, '4', 0, ''],
-      [7, 'Build', 1, '', 'Not Started', 'High', '', '', 10, '6SS+2', 0, 'Starts 2 days after Design starts'],
-      [8, 'Test', 1, '', 'Not Started', 'Medium', '', '', 5, '7', 0, ''],
-      [9, 'Launch', 0, '', 'Not Started', 'High', '', '', 0, '8', 0, '']
+    // Sample rows by column key, so adding columns to SS.COLUMNS never shifts them.
+    var sample = [
+      { id: 1, name: 'Planning', level: 0, notes: 'Parent rows roll up dates and progress' },
+      { id: 2, name: 'Kick-off meeting', level: 1, assignee: me, status: 'Complete', priority: 'High', start: s0, duration: 1, pct: 1 },
+      { id: 3, name: 'Gather requirements', level: 1, assignee: me, status: 'In Progress', priority: 'High', duration: 4, predecessors: '2', pct: 0.5, notes: 'Running late — see Expected End' },
+      { id: 4, name: 'Requirements signed off', level: 1, status: 'Not Started', priority: 'Medium', duration: 0, predecessors: '3', pct: 0, notes: 'Milestone (duration 0)' },
+      { id: 5, name: 'Execution', level: 0 },
+      { id: 6, name: 'Design', level: 1, status: 'Not Started', priority: 'Medium', duration: 5, predecessors: '4', pct: 0 },
+      { id: 7, name: 'Build', level: 1, status: 'Not Started', priority: 'High', duration: 10, predecessors: '6SS+2', pct: 0, notes: 'Starts 2 days after Design starts' },
+      { id: 8, name: 'Test', level: 1, status: 'Not Started', priority: 'Medium', duration: 5, predecessors: '7', pct: 0 },
+      { id: 9, name: 'Launch', level: 0, status: 'Not Started', priority: 'High', duration: 0, predecessors: '8', pct: 0 }
     ];
-    rows = rows.map(function (r) { while (r.length < headers.length) r.push(''); return r; });
+    var keys = SS.COLUMNS.filter(function (c) { return !c.optional; }).map(function (c) { return c.key; });
+    var rows = sample.map(function (o) {
+      return keys.map(function (k) { return o[k] == null ? '' : o[k]; });
+    });
     sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
   }
   formatProjectSheet_(sheet);
@@ -556,7 +561,7 @@ function createProjectSheet_(name, withSample) {
 
 function withLock_(fn) {
   var lock = LockService.getDocumentLock();
-  if (!lock.tryLock(20000)) throw new Error('SmartSword is busy updating this sheet. Try again in a moment.');
+  if (!lock.tryLock(20000)) throw new Error('SwordSheets is busy updating this sheet. Try again in a moment.');
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
@@ -894,7 +899,7 @@ function deleteTask(sheetName, id) {
 /** Indent (+1) or outdent (-1) the rows of the current selection. */
 function shiftLevels_(delta) {
   var sheet = SpreadsheetApp.getActiveSheet();
-  if (!isProjectSheet_(sheet)) throw new Error('Select rows in a SmartSword project sheet first.');
+  if (!isProjectSheet_(sheet)) throw new Error('Select rows in a SwordSheets project sheet first.');
   withLock_(function () {
     var ctx = readProject_(sheet);
     if (ctx.col.level == null) throw new Error('This sheet has no Level column.');
@@ -917,7 +922,7 @@ function shiftLevels_(delta) {
     logChanges_(log);
     var ctx2 = recalc_(sheet, {});
     applyStructure_(ctx2);
-    if (ctx2.warnings.length) SpreadsheetApp.getActive().toast(ctx2.warnings.join('\n'), 'SmartSword', 8);
+    if (ctx2.warnings.length) SpreadsheetApp.getActive().toast(ctx2.warnings.join('\n'), 'SwordSheets', 8);
   });
 }
 
@@ -1002,7 +1007,7 @@ function dailyRefresh() {
 /* Import a plan (Smartsheet export, Excel, MS Project CSV…)           */
 /* ------------------------------------------------------------------ */
 
-/** Header names accepted for each SmartSword field (compared without case, spaces or symbols). */
+/** Header names accepted for each SwordSheets field (compared without case, spaces or symbols). */
 var IMPORT_ALIASES_ = {
   name: ['task', 'taskname', 'name', 'title', 'activity'],
   level: ['level', 'outlinelevel', 'indent'],
@@ -1042,7 +1047,7 @@ function parseDuration_(v) {
  * is not changed. Each task's ID is its source row number (row 2 → 1), so
  * Smartsheet-style predecessors ("3", "5SS +2d") keep working unchanged.
  * Hierarchy comes from a Level column, or from WBS numbers (1.2.3 → level 2).
- * Columns SmartSword doesn't know are copied as custom columns.
+ * Columns SwordSheets doesn't know are copied as custom columns.
  * @return {{sheet, tasks, mapped, extras, changed: Array}}
  */
 function importPlan_(src, name) {
@@ -1126,7 +1131,7 @@ function importPlan_(src, name) {
   var ctx = recalc_(sheet, {});
   applyStructure_(ctx);
 
-  // Which dates SmartSword scheduled differently from the source plan.
+  // Which dates SwordSheets scheduled differently from the source plan.
   var changed = [];
   ctx.tasks.forEach(function (t) {
     var s0 = source[t.id];

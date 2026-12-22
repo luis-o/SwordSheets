@@ -1,13 +1,16 @@
 /**
- * SmartSword — configuration.
+ * SwordSheets — configuration.
  * Column headers can be renamed here; the code always finds columns by header.
  * Any extra columns you add to a project sheet are kept and shown as custom fields.
  */
 
 var SS = {
-  APP_NAME: 'SmartSword',
+  APP_NAME: 'SwordSheets',
+  // Internal key kept from the old name (SmartSword) so existing project sheets are still found.
   METADATA_KEY: 'smartsword',
-  SETTINGS_SHEET: 'SmartSword Settings',
+  SETTINGS_SHEET: 'SwordSheets Settings',
+  /** Settings sheet name before the rename; renamed to SETTINGS_SHEET when found. */
+  OLD_SETTINGS_SHEET: 'SmartSword Settings',
   HISTORY_SHEET: '_SS_History',
   COMMENTS_SHEET: '_SS_Comments',
   DATE_FORMAT: 'yyyy-mm-dd',
@@ -29,12 +32,12 @@ var SS = {
     { key: 'calendar',     header: 'Calendar',     width: 90 },
     { key: 'pct',          header: '% Complete',   width: 96 },
     { key: 'notes',        header: 'Notes',        width: 280 },
-    // Calculated by SmartSword (forecast & critical path). Edits are overwritten.
+    // Calculated by SwordSheets (forecast & critical path). Edits are overwritten.
     { key: 'eStart',       header: 'Expected Start', width: 112, computed: true },
     { key: 'eEnd',         header: 'Expected End',   width: 112, computed: true },
     { key: 'variance',     header: 'Variance',       width: 80,  computed: true },
     { key: 'float',        header: 'Float',          width: 64,  computed: true },
-    // Added by SmartSword › Set baseline.
+    // Added by SwordSheets › Set baseline.
     { key: 'bStart',       header: 'Baseline Start', width: 112, optional: true },
     { key: 'bEnd',         header: 'Baseline End',   width: 112, optional: true }
   ],

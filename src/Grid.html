@@ -27,6 +27,7 @@
   #grid .c1 { position: sticky; z-index: 2; border-right: 2px solid #c9cdd3; }
   #grid thead .c0, #grid thead .c1 { z-index: 4; }
   #grid td { cursor: cell; }
+  #grid td .chip { height: 19px; font-size: 12px; font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   #grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
   #grid td.ro { color: #5f6368; background: #fafbfc; }
   #grid td.calc { color: #5f6368; background: #f6f7f9; font-variant-numeric: tabular-nums; text-align: right; }
@@ -192,7 +193,7 @@
   }
   function roReason(t, c) {
     if (c.ro) return c.ro;
-    if (c.calc) return 'Calculated by SmartSword from progress, dependencies and today\'s date.';
+    if (c.calc) return 'Calculated by SwordSheets from progress, dependencies and today\'s date.';
     if (t.hasChildren && ROLLUP[c.k]) return 'Parent rows roll up from the rows inside them. Edit a child, or add predecessors to the parent.';
     return '';
   }
@@ -518,6 +519,7 @@
             '<button class="caret' + (t.hasChildren ? '' : ' none') + '" data-tog="' + esc(t.id) + '">' + (collapsed[t.id] ? '▶' : '▼') + '</button>' +
             '<span class="n">' + esc(t.name) + '</span></div>';
         }
+        if (c.k === 'status' && t.status) inner = SW.statusChip(t.status, data);
         if (c.k === 'start' && t.driven && !t.hasChildren) {
           inner = '<span class="link" title="Set by predecessors">⛓</span>' + inner;
           title = 'Driven by predecessors ' + (t.predecessors || '') + '. Typing a date keeps the link and adjusts its lag.';
@@ -712,7 +714,8 @@
   }
   function paintList() {
     dd.innerHTML = ddItems.map(function (o, i) {
-      return '<div data-i="' + i + '" class="' + (i === ddOn ? 'on' : '') + '">' + esc(o.label || o.v) +
+      var label = editing && editing.k === 'status' && o.v ? SW.statusChip(o.v, data) : esc(o.label || o.v);
+      return '<div data-i="' + i + '" class="' + (i === ddOn ? 'on' : '') + '">' + label +
         (o.note ? '<span class="faint">' + esc(o.note) + '</span>' : '') + '</div>';
     }).join('');
     var on = dd.querySelector('.on');

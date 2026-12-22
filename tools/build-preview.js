@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds a stand-alone copy of a SmartSword view (default: Grid) that runs in a
+ * Builds a stand-alone copy of a SwordSheets view (default: Grid) that runs in a
  * normal browser, without Google Sheets. google.script.run is replaced by a
  * mock "server" that keeps the project in memory and re-schedules it with the
  * real engine from src/Schedule.gs (with a 700 ms delay, like Apps Script).
@@ -25,6 +25,7 @@ const rd = (f) => fs.readFileSync(path.join(SRC, f), 'utf8');
 
 // Load the engine exactly as Apps Script does.
 const engine = new Function(rd('Schedule.gs') + '\nreturn SS_SCHED_FACTORY_;')();
+const SS = new Function(rd('Config.gs') + '\nreturn SS;')();
 const S = engine();
 
 const toDay = (s) => {
@@ -68,7 +69,7 @@ const seed = {
   tasks, settings, hasColumn, extraColumns,
   today: Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5),
   sheetName: 'Preview project', projects: ['Preview project'],
-  statusColors: {}, priorityColors: {}, user: 'you@example.com'
+  statusColors: SS.STATUS_COLORS, priorityColors: SS.PRIORITY_COLORS, user: 'you@example.com'
 };
 
 const mock = `<script>

@@ -176,7 +176,7 @@
       var what = a.field === '(row)' ? esc(a.newValue) : '<b>' + esc(a.field) + '</b>: ' + (a.oldValue ? '<s class="faint">' + esc(a.oldValue) + '</s> → ' : '') + esc(a.newValue);
       return '<div class="item">' + SW.avatar(a.user) + '<div><div>' + esc(SW.displayName(a.user)) + ' · <span class="muted">#' + esc(a.rowId) + ' ' + esc(a.task) + '</span></div>' +
         '<div>' + what + '</div><div class="when">' + esc(a.when) + '</div></div></div>';
-    }).join('') : '<div class="faint">No changes recorded yet. Turn on SmartSword › Enable history & auto-scheduling.</div>') + '</div></div>';
+    }).join('') : '<div class="faint">No changes recorded yet. Turn on SwordSheets › Enable history & auto-scheduling.</div>') + '</div></div>';
 
     h += '</div>';
     document.getElementById('dash').innerHTML = h;
