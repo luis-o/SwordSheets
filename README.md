@@ -59,6 +59,10 @@ To share forms by link: in Apps Script use **Deploy › New deployment › Web a
 - In the **Roadmap** you can drag bars: move a task, drag its right edge to change the end date, or drag a whole phase (a parent item). Moving a phase shifts its predecessor lag if it has one; otherwise it shifts the tasks inside it, and tasks chained to them follow.
 - Setting Status to the "Complete status" sets % Complete to 100%.
 
+## Window size
+
+Views open as dialogs. Drag the grip in the bottom-right corner to resize, or make the view fill the Sheets window with the **⤢** button at the right of the toolbar, **⌘⇧↵** (Ctrl+Shift+Enter on Windows) or a double-click on the toolbar's title. Do it again to restore the previous size; the size is remembered. Google Sheets doesn't let a dialog go fully full screen; for the most space, put Chrome in full screen first (⌃⌘F on Mac, F11 on Windows).
+
 ## Grid view: editing with live dependencies
 
 SwordSheets › **Grid (edit with live dependencies)** opens the project as a table that works like Sheets:

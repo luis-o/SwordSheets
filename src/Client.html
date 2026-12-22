@@ -237,7 +237,9 @@ var SW = (function () {
 
 /* Resizable view dialogs. Sheets dialogs have a fixed size, but the page inside
    can change it with google.script.host.setWidth/setHeight: drag the corner
-   grip, or use the maximise button. The size is remembered for next time. */
+   grip, or maximise with the ⤢ button at the right of the toolbar, ⌘⇧↵ /
+   Ctrl+Shift+Enter, or a double-click on an empty part of the toolbar.
+   The size is remembered for next time. */
 (function () {
   var host = window.google && google.script && google.script.host;
   if (!host || !host.setWidth || !document.body.hasAttribute('data-sheet')) return;
@@ -246,16 +248,22 @@ var SW = (function () {
   st.textContent =
     '.sw-grip{position:fixed;right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;z-index:9999;touch-action:none;' +
     'background:linear-gradient(135deg,transparent 45%,#9aa0a6 45%,#9aa0a6 52%,transparent 52%,transparent 66%,#9aa0a6 66%,#9aa0a6 73%,transparent 73%)}' +
-    '.sw-max{position:fixed;right:24px;bottom:3px;z-index:9999;height:20px;min-width:24px;border:1px solid #dadce0;background:#fff;' +
-    'border-radius:4px;font-size:12px;line-height:16px;padding:0 5px;cursor:pointer;color:#5f6368;opacity:.85}' +
-    '.sw-max:hover{opacity:1;background:#f1f3f4}' +
+    '.toolbar .sw-max{margin-left:auto;font-size:15px;line-height:1;padding-left:9px;padding-right:9px}' +
+    '.sw-max.sw-float{position:fixed;right:8px;top:6px;z-index:9999;height:24px;border:1px solid #dadce0;background:#fff;' +
+    'border-radius:4px;font-size:14px;line-height:20px;padding:0 6px;cursor:pointer;color:#5f6368}' +
     'body.sw-resizing,body.sw-resizing *{cursor:nwse-resize!important;user-select:none!important}' +
     '.sw-size{position:fixed;right:52px;bottom:4px;z-index:9999;font-size:11px;color:#5f6368;background:#fff;padding:1px 6px;border-radius:4px;display:none}';
   document.head.appendChild(st);
   var grip = document.createElement('div'); grip.className = 'sw-grip'; grip.title = 'Drag to resize';
-  var max = document.createElement('button'); max.className = 'sw-max'; max.title = 'Maximise / restore'; max.textContent = '⤢';
+  var isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  var max = document.createElement('button'); max.type = 'button';
+  max.title = 'Maximise / restore (' + (isMac ? '⌘⇧↵' : 'Ctrl+Shift+Enter') + ')'; max.textContent = '⤢';
+  // At the right end of the view's toolbar; floating top-right if a view has none.
+  var bar = document.querySelector('.toolbar');
+  if (bar) { max.className = 'btn sw-max'; bar.appendChild(max); }
+  else { max.className = 'sw-max sw-float'; document.body.appendChild(max); }
   var badge = document.createElement('div'); badge.className = 'sw-size';
-  document.body.appendChild(grip); document.body.appendChild(max); document.body.appendChild(badge);
+  document.body.appendChild(grip); document.body.appendChild(badge);
 
   var cur = { w: window.innerWidth, h: window.innerHeight };
   function apply(w, h) {
@@ -269,10 +277,19 @@ var SW = (function () {
   // top-left corner, so we need its position: a pointer event gives it
   // (screen position minus position inside the dialog). window.outerWidth in
   // the dialog reports the browser window's size.
+  // Screen positions are in screen pixels but setWidth/setHeight take page
+  // pixels; they differ when the browser is zoomed (e.g. 75%). The zoom is
+  // measured from pointer moves: screen distance / page distance.
   var origin = null; // dialog's top-left, in screen pixels
   var pending = null; // remembered size, applied once we know where the dialog is
+  var zoom = 1, last = null;
   function track(e) {
-    origin = { x: e.screenX - e.clientX, y: e.screenY - e.clientY };
+    if (last && e.timeStamp - last.t < 200) {
+      var dc = e.clientX - last.cx, ds = e.screenX - last.sx;
+      if (Math.abs(dc) >= 25) { var z = ds / dc; if (z > 0.2 && z < 5) zoom = z; }
+    }
+    last = { t: e.timeStamp, cx: e.clientX, sx: e.screenX };
+    origin = { x: e.screenX - e.clientX * zoom, y: e.screenY - e.clientY * zoom };
     if (pending) {
       var m = maxSize(), p = pending; pending = null;
       apply(Math.min(p.w, m.w), Math.min(p.h, m.h));
@@ -280,8 +297,8 @@ var SW = (function () {
   }
   function maxSize() {
     var right = window.screenX + window.outerWidth, bottom = window.screenY + window.outerHeight;
-    if (origin) return { w: right - origin.x - 24, h: bottom - origin.y - 24 };
-    return { w: window.outerWidth - 120, h: window.outerHeight - 260 };
+    if (origin) return { w: (right - origin.x) / zoom - 24, h: (bottom - origin.y) / zoom - 24 };
+    return { w: (window.outerWidth - 120) / zoom, h: (window.outerHeight - 260) / zoom };
   }
   document.addEventListener('pointermove', track, { passive: true });
 
@@ -305,7 +322,7 @@ var SW = (function () {
     if (!drag) return;
     // The dialog keeps its top-left corner, so the corner follows the pointer.
     var m = maxSize();
-    var w = Math.min(m.w, drag.w + e.screenX - drag.x), h = Math.min(m.h, drag.h + e.screenY - drag.y);
+    var w = Math.min(m.w, drag.w + (e.screenX - drag.x) / zoom), h = Math.min(m.h, drag.h + (e.screenY - drag.y) / zoom);
     badge.textContent = Math.max(MIN_W, Math.round(w)) + ' × ' + Math.max(MIN_H, Math.round(h));
     if (raf) return;
     raf = requestAnimationFrame(function () { raf = 0; apply(w, h); });
@@ -321,12 +338,24 @@ var SW = (function () {
   grip.addEventListener('pointercancel', end);
 
   var before = null;
-  max.addEventListener('click', function (e) {
-    track(e);
+  function toggleMax() {
     var m = maxSize();
     if (before && Math.abs(cur.w - m.w) < 4 && Math.abs(cur.h - m.h) < 4) { apply(before.w, before.h); before = null; max.textContent = '⤢'; }
     else { before = { w: cur.w, h: cur.h }; apply(m.w, m.h); max.textContent = '⤡'; }
     save();
+  }
+  max.addEventListener('click', function (e) { track(e); toggleMax(); });
+  // Double-click on the toolbar's empty space or title, like a desktop window.
+  if (bar) bar.addEventListener('dblclick', function (e) {
+    var t = e.target;
+    if (t !== bar && !t.classList.contains('spacer') && t.tagName !== 'H1') return;
+    track(e); toggleMax();
   });
+  // ⌘⇧↵ / Ctrl+Shift+Enter, caught before the views' own shortcuts (Grid uses ⌘↵ to add a row).
+  window.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || !e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    toggleMax();
+  }, true);
 })();
 </script>
