@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<?!= include('Styles') ?>
+<style>
+  #cal { flex: 1; overflow: auto; display: flex; flex-direction: column; }
+  .dows { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 3; }
+  .dows div { padding: 6px 8px; font-size: 11px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+  .week { position: relative; border-bottom: 1px solid var(--line); min-height: 112px; }
+  .days { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(7, 1fr); }
+  .day { border-right: 1px solid var(--line); padding: 4px 6px; cursor: pointer; }
+  .day:last-child { border-right: 0; }
+  .day:hover { background: #f7f9fc; }
+  .day.other { background: var(--bg-2); }
+  .day.other .num { color: var(--text-3); }
+  .day.nonwork { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0,0,0,.025) 6px 7px); }
+  .day.drop { background: var(--accent-bg); }
+  .num { font-size: 12px; font-weight: 600; color: var(--text-2); display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 50%; }
+  .day.today .num { background: var(--accent); color: #fff; }
+  .bars { position: relative; padding-top: 30px; padding-bottom: 6px; pointer-events: none; }
+  .ev { position: absolute; height: 20px; font-size: 11px; line-height: 20px; padding: 0 6px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; pointer-events: auto; cursor: pointer; border-radius: 4px; font-weight: 600; }
+  .ev.cont-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .ev.cont-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .ev.ms { background: transparent !important; color: var(--text) !important; }
+  .ev.ms::before { content: "◆ "; }
+  .ev.late { box-shadow: inset 0 0 0 1.5px var(--danger); }
+  .ev[draggable="true"] { cursor: grab; }
+  #title { font-size: 15px; font-weight: 600; min-width: 140px; }
+</style>
+</head>
+<body data-sheet="<?= sheetName ?>">
+  <div class="toolbar">
+    <h1>Calendar</h1>
+    <select class="input" id="project"></select>
+    <button class="btn" id="prev" aria-label="Previous month">‹</button>
+    <button class="btn" id="todayBtn">Today</button>
+    <button class="btn" id="next" aria-label="Next month">›</button>
+    <span id="title"></span>
+    <select class="input" id="who"><option value="">Everyone</option></select>
+    <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="parents"> Show parent rows</label>
+    <span class="spacer"></span>
+    <button class="btn" id="refresh">Refresh</button>
+    <button class="btn primary" id="add">+ Add task</button>
+  </div>
+  <div class="warnings" id="warnings"></div>
+  <div id="cal"></div>
+<?!= include('Client') ?>
+<script>
+(function () {
+  var SHEET = document.body.getAttribute('data-sheet');
+  var data = null, esc = SW.esc, year, month;
+  var LANE_H = 23;
+
+  function load(name) { return SW.run('getProjectData', name || SHEET).then(setData); }
+  function setData(d) {
+    var first = !data;
+    data = d; SHEET = d.sheetName;
+    if (first) { var t = SW.date(d.today); year = t.getUTCFullYear(); month = t.getUTCMonth(); }
+    SW.projectPicker(document.getElementById('project'), d, load);
+    SW.showWarnings(d);
+    var who = document.getElementById('who'), cur = who.value;
+    who.innerHTML = '<option value="">Everyone</option>' + SW.people(d).map(function (p) {
+      return '<option' + (p === cur ? ' selected' : '') + '>' + esc(p) + '</option>';
+    }).join('');
+    render();
+  }
+
+  function dayNum(y, m, d) { return Math.round(Date.UTC(y, m, d) / 864e5); }
+
+  function tasks() {
+    var who = document.getElementById('who').value;
+    var parents = document.getElementById('parents').checked;
+    return data.tasks.filter(function (t) {
+      return t.start != null && t.end != null && (parents || !t.hasChildren) && (!who || t.assignee === who);
+    });
+  }
+
+  function render() {
+    document.getElementById('title').textContent = SW.MONTHS[month] + ' ' + year;
+    var first = dayNum(year, month, 1), last = dayNum(year, month + 1, 0);
+    var gs = first; while (SW.dow(gs) !== 1) gs--;
+    var ge = last; while (SW.dow(ge) !== 0) ge++;
+    var list = tasks();
+    var h = '<div class="dows">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (d) { return '<div>' + d + '</div>'; }).join('') + '</div>';
+    for (var ws = gs; ws <= ge; ws += 7) {
+      var we = ws + 6;
+      var inWeek = list.filter(function (t) { return t.start <= we && t.end >= ws; })
+        .sort(function (a, b) { return a.start - b.start || (b.end - b.start) - (a.end - a.start); });
+      var lanes = [], placed = [];
+      inWeek.forEach(function (t) {
+        var s = Math.max(t.start, ws), e = Math.min(t.end, we);
+        var lane = 0;
+        while (lanes[lane] != null && lanes[lane] >= s) lane++;
+        lanes[lane] = e;
+        placed.push({ t: t, s: s, e: e, lane: lane });
+      });
+      var days = '';
+      for (var d = ws; d <= we; d++) {
+        var dt = SW.date(d);
+        var cls = 'day' + (dt.getUTCMonth() !== month ? ' other' : '') + (d === data.today ? ' today' : '') +
+          (!SW.isWorking(d, data.settings) ? ' nonwork' : '');
+        days += '<div class="' + cls + '" data-d="' + d + '"><span class="num">' + dt.getUTCDate() + '</span></div>';
+      }
+      var bars = placed.map(function (p) {
+        var t = p.t, c = SW.statusStyle(t.status, data);
+        var ms = Number(t.duration) === 0 && !t.hasChildren;
+        var late = t.end < data.today && t.status !== data.settings.completeStatus;
+        var left = (p.s - ws) / 7 * 100, width = (p.e - p.s + 1) / 7 * 100;
+        var cls = 'ev' + (ms ? ' ms' : '') + (t.start < ws ? ' cont-l' : '') + (t.end > we ? ' cont-r' : '') + (late ? ' late' : '');
+        var canDrag = !t.hasChildren && !t.driven;
+        return '<div class="' + cls + '" data-id="' + esc(t.id) + '"' + (canDrag ? ' draggable="true"' : '') +
+          ' title="' + esc(t.name + ' · ' + SW.fmt(t.start, true) + ' → ' + SW.fmt(t.end, true) + (t.assignee ? ' · ' + t.assignee : '') + (late ? ' · overdue' : '')) + '"' +
+          ' style="left:calc(' + left + '% + 3px);width:calc(' + width + '% - 6px);top:' + (30 + p.lane * LANE_H) + 'px;background:' + c.bg + ';color:' + c.fg + '">' +
+          (t.start < ws ? '… ' : '') + esc(t.name) + '</div>';
+      }).join('');
+      var height = Math.max(112, 30 + lanes.length * LANE_H + 8);
+      h += '<div class="week" style="height:' + height + 'px" data-ws="' + ws + '"><div class="days">' + days + '</div>' +
+        '<div class="bars">' + bars + '</div></div>';
+    }
+    document.getElementById('cal').innerHTML = h;
+  }
+
+  function taskById(id) { return data.tasks.filter(function (t) { return t.id === id; })[0]; }
+
+  var cal = document.getElementById('cal');
+  cal.addEventListener('click', function (e) {
+    var ev = e.target.closest('.ev');
+    if (ev) { SW.openTaskModal(taskById(ev.getAttribute('data-id')), data, setData); return; }
+    var day = e.target.closest('.day');
+    if (day) SW.openTaskModal(null, data, setData, { start: Number(day.getAttribute('data-d')), duration: 1 });
+  });
+
+  // Drag an event onto another day to move it.
+  var drag = null;
+  cal.addEventListener('dragstart', function (e) {
+    var ev = e.target.closest('.ev'); if (!ev) return;
+    var week = ev.closest('.week'), r = week.getBoundingClientRect();
+    var grab = Number(week.getAttribute('data-ws')) + Math.floor((e.clientX - r.left) / (r.width / 7));
+    drag = { id: ev.getAttribute('data-id'), grab: grab };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', drag.id);
+  });
+  function dayAt(e) {
+    var week = e.target.closest('.week'); if (!week) return null;
+    var r = week.getBoundingClientRect();
+    return Number(week.getAttribute('data-ws')) + Math.min(6, Math.max(0, Math.floor((e.clientX - r.left) / (r.width / 7))));
+  }
+  cal.addEventListener('dragover', function (e) {
+    if (!drag) return;
+    var d = dayAt(e); if (d == null) return;
+    e.preventDefault();
+    document.querySelectorAll('.day.drop').forEach(function (x) { x.classList.remove('drop'); });
+    var cell = document.querySelector('.day[data-d="' + d + '"]'); if (cell) cell.classList.add('drop');
+  });
+  cal.addEventListener('dragend', function () {
+    drag = null;
+    document.querySelectorAll('.day.drop').forEach(function (x) { x.classList.remove('drop'); });
+  });
+  cal.addEventListener('drop', function (e) {
+    if (!drag) return;
+    e.preventDefault();
+    var d = dayAt(e), info = drag; drag = null;
+    document.querySelectorAll('.day.drop').forEach(function (x) { x.classList.remove('drop'); });
+    if (d == null || d === info.grab) return;
+    var t = taskById(info.id);
+    SW.run('updateTask', SHEET, t.id, { start: t.start + (d - info.grab) }).then(function (nd) { SW.toast('Moved'); setData(nd); });
+  });
+
+  function shift(n) { month += n; if (month < 0) { month = 11; year--; } if (month > 11) { month = 0; year++; } render(); }
+  document.getElementById('prev').onclick = function () { shift(-1); };
+  document.getElementById('next').onclick = function () { shift(1); };
+  document.getElementById('todayBtn').onclick = function () { var t = SW.date(data.today); year = t.getUTCFullYear(); month = t.getUTCMonth(); render(); };
+  document.getElementById('who').onchange = render;
+  document.getElementById('parents').onchange = render;
+  document.getElementById('refresh').onclick = function () { load(); };
+  document.getElementById('add').onclick = function () { SW.openTaskModal(null, data, setData); };
+  load();
+})();
+</script>
+</body>
+</html>

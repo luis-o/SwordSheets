@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<?!= include('Styles') ?>
+<style>
+  #dash { flex: 1; overflow: auto; padding: 16px; background: var(--bg-2); }
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
+  .panel { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .panel h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--text); }
+  .panel h3 .sub { font-weight: 400; color: var(--text-3); margin-left: 6px; }
+  .s2 { grid-column: span 2; } .s4 { grid-column: span 4; } .s6 { grid-column: span 6; } .s8 { grid-column: span 8; } .s12 { grid-column: span 12; }
+  .kpi .label { font-size: 12px; color: var(--text-2); }
+  .kpi .value { font-size: 28px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .kpi .hint { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+  .kpi.alert .value { color: var(--danger); }
+  .hbar { display: grid; grid-template-columns: 120px 1fr 64px; align-items: center; gap: 10px; height: 26px; }
+  .hbar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+  .hbar .track { height: 12px; position: relative; }
+  .hbar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbar .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+  .hbar:hover .fill { filter: brightness(.92); }
+  .big-progress { height: 12px; border-radius: 6px; background: var(--bg-3); overflow: hidden; margin: 10px 0 6px; }
+  .big-progress i { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 6px 6px; border-bottom: 1px solid #f0f1f3; font-size: 12px; vertical-align: middle; }
+  th { color: var(--text-3); font-weight: 600; font-size: 11px; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: #f7f9fc; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .late { color: var(--danger); font-weight: 600; }
+  .feed { max-height: 300px; overflow: auto; }
+  .feed .item { display: flex; gap: 8px; padding: 7px 0; border-bottom: 1px solid #f0f1f3; font-size: 12px; }
+  .feed .when { color: var(--text-3); font-size: 11px; }
+  #tip { position: fixed; pointer-events: none; background: #24292f; color: #fff; font-size: 12px; padding: 6px 9px; border-radius: 6px; display: none; z-index: 40; }
+  @media (max-width: 900px) { .s2 { grid-column: span 4; } .s4, .s6, .s8 { grid-column: span 12; } }
+</style>
+</head>
+<body data-sheet="<?= sheetName ?>">
+  <div class="toolbar">
+    <h1>Dashboard</h1>
+    <select class="input" id="project"></select>
+    <span class="spacer"></span>
+    <span class="faint" id="stamp"></span>
+    <button class="btn" id="refresh">Refresh</button>
+  </div>
+  <div class="warnings" id="warnings"></div>
+  <div id="dash"></div>
+  <div id="tip"></div>
+<?!= include('Client') ?>
+<script>
+(function () {
+  var SHEET = document.body.getAttribute('data-sheet');
+  var data = null, esc = SW.esc;
+
+  function load(name) { return SW.run('getDashboardData', name || SHEET).then(setData); }
+  function setData(d) {
+    data = d; SHEET = d.sheetName;
+    SW.projectPicker(document.getElementById('project'), d, load);
+    SW.showWarnings(d);
+    document.getElementById('stamp').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    render();
+  }
+  // Editing from the dashboard reloads activity too.
+  function afterEdit() { load(); }
+
+  function render() {
+    var done = data.settings.completeStatus;
+    var leaves = data.tasks.filter(function (t) { return !t.hasChildren; });
+    var open = leaves.filter(function (t) { return t.status !== done; });
+    var overdue = open.filter(function (t) { return t.end != null && t.end < data.today; });
+    var weekEnd = data.today + 7;
+    var dueSoon = open.filter(function (t) { return t.end != null && t.end >= data.today && t.end <= data.today + 14; })
+      .sort(function (a, b) { return a.end - b.end; });
+    var blockedName = data.settings.statuses.filter(function (s) { return /block/i.test(s); })[0];
+    var blocked = blockedName ? open.filter(function (t) { return t.status === blockedName; }) : [];
+    var dueWeek = open.filter(function (t) { return t.end != null && t.end >= data.today && t.end <= weekEnd; });
+
+    // Overall progress: duration-weighted across top-level rows (same rule as parent roll-ups).
+    var tops = data.tasks.filter(function (t) { return t.level === 0; });
+    var w = 0, p = 0;
+    tops.forEach(function (t) { var k = Math.max(1, Number(t.duration) || 0); w += k; p += k * (t.pct || 0); });
+    var overall = w ? p / w : 0;
+    var starts = data.tasks.map(function (t) { return t.start; }).filter(function (x) { return x != null; });
+    var ends = data.tasks.map(function (t) { return t.end; }).filter(function (x) { return x != null; });
+    var pStart = starts.length ? Math.min.apply(null, starts) : null, pEnd = ends.length ? Math.max.apply(null, ends) : null;
+    var daysLeft = pEnd != null ? pEnd - data.today : null;
+
+    var kpi = function (label, value, hint, alert) {
+      return '<div class="panel kpi s2' + (alert ? ' alert' : '') + '"><div class="label">' + label + '</div><div class="value">' + value + '</div><div class="hint">' + (hint || '&nbsp;') + '</div></div>';
+    };
+    var h = '<div class="grid">';
+    h += kpi('Overall progress', Math.round(overall * 100) + '%', 'weighted by duration');
+    h += kpi('Tasks', leaves.length, (leaves.length - open.length) + ' complete');
+    h += kpi('Open', open.length, dueWeek.length + ' due in the next 7 days');
+    h += kpi('Overdue', overdue.length, overdue.length ? '⚠ needs attention' : 'none', overdue.length > 0);
+    h += kpi(blockedName || 'Blocked', blocked.length, blocked.length ? 'open & blocked' : 'none', blocked.length > 0);
+    var sm = data.summary || {}, slip = sm.variance;
+    h += kpi('Expected finish', sm.expectedEnd != null ? SW.fmt(sm.expectedEnd, true) : (pEnd != null ? SW.fmt(pEnd, true) : '—'),
+      slip == null ? '' : slip > 0 ? '⚠ +' + slip + ' working days vs ' + sm.varianceVs : slip < 0 ? Math.abs(slip) + ' working days ahead of ' + sm.varianceVs : 'on time vs ' + sm.varianceVs,
+      slip > 0);
+
+    // Timeline / progress panel
+    h += '<div class="panel s12"><h3>Project timeline<span class="sub">' + (pStart != null ? SW.fmt(pStart, true) + ' → ' + SW.fmt(pEnd, true) : 'no dates yet') + '</span></h3>';
+    if (pStart != null) {
+      var elapsed = Math.max(0, Math.min(1, (data.today - pStart) / Math.max(1, pEnd - pStart)));
+      h += '<div class="muted" style="font-size:12px">Work complete: <b>' + Math.round(overall * 100) + '%</b> · Time elapsed: <b>' + Math.round(elapsed * 100) + '%</b>' +
+        (overall + 0.1 < elapsed ? ' · <span class="late">⚠ behind schedule</span>' : '') + '</div>';
+      h += '<div class="big-progress" data-tip="' + Math.round(overall * 100) + '% of the work is complete"><i style="width:' + (overall * 100) + '%"></i></div>';
+      h += tops.map(function (t) {
+        return '<div class="hbar" data-tip="' + esc(t.name) + ': ' + Math.round((t.pct || 0) * 100) + '% · ' + SW.fmt(t.start) + ' → ' + SW.fmt(t.end) + '">' +
+          '<span class="name">' + esc(t.name) + '</span><span class="track" style="background:var(--bg-3);border-radius:0 4px 4px 0">' +
+          '<span class="fill" style="width:' + ((t.pct || 0) * 100) + '%;background:var(--accent)"></span></span>' +
+          '<span class="val">' + Math.round((t.pct || 0) * 100) + '%</span></div>';
+      }).join('');
+    }
+    h += '</div>';
+
+    // Status breakdown
+    var statusCounts = {};
+    leaves.forEach(function (t) { var s = t.status || '(none)'; statusCounts[s] = (statusCounts[s] || 0) + 1; });
+    var statuses = data.settings.statuses.filter(function (s) { return statusCounts[s]; })
+      .concat(Object.keys(statusCounts).filter(function (s) { return data.settings.statuses.indexOf(s) < 0; }));
+    var maxS = Math.max.apply(null, [1].concat(statuses.map(function (s) { return statusCounts[s]; })));
+    h += '<div class="panel s4"><h3>Tasks by status</h3>' + (statuses.length ? statuses.map(function (s) {
+      var n = statusCounts[s];
+      return '<div class="hbar" data-tip="' + esc(s) + ': ' + n + ' task' + (n === 1 ? '' : 's') + ' (' + Math.round(n / leaves.length * 100) + '%)">' +
+        '<span class="name">' + esc(s) + '</span><span class="track"><span class="fill" style="width:' + (n / maxS * 100) + '%;background:' + SW.statusStyle(s, data).bar + '"></span></span>' +
+        '<span class="val">' + n + '</span></div>';
+    }).join('') : '<div class="faint">No tasks</div>') + '</div>';
+
+    // Workload
+    var workload = {};
+    open.forEach(function (t) {
+      var a = t.assignee || 'Unassigned';
+      workload[a] = workload[a] || { open: 0, late: 0 };
+      workload[a].open++;
+      if (t.end != null && t.end < data.today) workload[a].late++;
+    });
+    var people = Object.keys(workload).sort(function (a, b) { return workload[b].open - workload[a].open; });
+    var maxL = Math.max.apply(null, [1].concat(people.map(function (p) { return workload[p].open; })));
+    h += '<div class="panel s4"><h3>Open tasks by assignee</h3>' + (people.length ? people.map(function (p) {
+      var l = workload[p];
+      return '<div class="hbar" data-tip="' + esc(p) + ': ' + l.open + ' open' + (l.late ? ', ' + l.late + ' overdue' : '') + '">' +
+        '<span class="name">' + esc(SW.displayName(p)) + '</span><span class="track"><span class="fill" style="width:' + (l.open / maxL * 100) + '%;background:#257de0"></span></span>' +
+        '<span class="val">' + l.open + (l.late ? ' <span class="late" title="overdue">(' + l.late + '⚠)</span>' : '') + '</span></div>';
+    }).join('') : '<div class="faint">Nothing open 🎉</div>') + '</div>';
+
+    // Priority of open work
+    var prCounts = {};
+    open.forEach(function (t) { var s = t.priority || '(none)'; prCounts[s] = (prCounts[s] || 0) + 1; });
+    var prs = data.settings.priorities.filter(function (s) { return prCounts[s]; }).concat(prCounts['(none)'] ? ['(none)'] : []);
+    var maxP = Math.max.apply(null, [1].concat(prs.map(function (s) { return prCounts[s]; })));
+    h += '<div class="panel s4"><h3>Open tasks by priority</h3>' + (prs.length ? prs.map(function (s) {
+      var n = prCounts[s];
+      return '<div class="hbar" data-tip="' + esc(s) + ': ' + n + ' open"><span class="name">' + esc(s) + '</span>' +
+        '<span class="track"><span class="fill" style="width:' + (n / maxP * 100) + '%;background:#257de0"></span></span><span class="val">' + n + '</span></div>';
+    }).join('') : '<div class="faint">Nothing open</div>') + '</div>';
+
+    var row = function (t, late) {
+      return '<tr class="click" data-id="' + esc(t.id) + '"><td class="faint">' + esc(t.id) + '</td><td>' + esc(t.name) + '</td><td>' +
+        SW.avatar(t.assignee) + '</td><td>' + SW.statusChip(t.status, data) + '</td><td class="num' + (late ? ' late' : '') + '">' +
+        (late ? '⚠ ' : '') + SW.fmt(t.end, true) + '</td></tr>';
+    };
+    var table = function (list, late, empty) {
+      return list.length ? '<table><thead><tr><th>#</th><th>Task</th><th>Who</th><th>Status</th><th style="text-align:right">Due</th></tr></thead><tbody>' +
+        list.map(function (t) { return row(t, late); }).join('') + '</tbody></table>' : '<div class="faint">' + empty + '</div>';
+    };
+    h += '<div class="panel s6"><h3>Overdue<span class="sub">' + overdue.length + '</span></h3>' +
+      table(overdue.sort(function (a, b) { return a.end - b.end; }), true, 'Nothing overdue.') + '</div>';
+    h += '<div class="panel s6"><h3>Due in the next 14 days<span class="sub">' + dueSoon.length + '</span></h3>' +
+      table(dueSoon, false, 'Nothing due soon.') + '</div>';
+
+    // Activity
+    h += '<div class="panel s12"><h3>Recent activity</h3><div class="feed">' + (data.activity.length ? data.activity.map(function (a) {
+      var what = a.field === '(row)' ? esc(a.newValue) : '<b>' + esc(a.field) + '</b>: ' + (a.oldValue ? '<s class="faint">' + esc(a.oldValue) + '</s> → ' : '') + esc(a.newValue);
+      return '<div class="item">' + SW.avatar(a.user) + '<div><div>' + esc(SW.displayName(a.user)) + ' · <span class="muted">#' + esc(a.rowId) + ' ' + esc(a.task) + '</span></div>' +
+        '<div>' + what + '</div><div class="when">' + esc(a.when) + '</div></div></div>';
+    }).join('') : '<div class="faint">No changes recorded yet. Turn on SmartSword › Enable history & auto-scheduling.</div>') + '</div></div>';
+
+    h += '</div>';
+    document.getElementById('dash').innerHTML = h;
+  }
+
+  var dash = document.getElementById('dash'), tip = document.getElementById('tip');
+  dash.addEventListener('click', function (e) {
+    var tr = e.target.closest('tr.click');
+    if (tr) {
+      var t = data.tasks.filter(function (x) { return x.id === tr.getAttribute('data-id'); })[0];
+      if (t) SW.openTaskModal(t, data, afterEdit);
+    }
+  });
+  dash.addEventListener('mousemove', function (e) {
+    var el = e.target.closest('[data-tip]');
+    if (!el) { tip.style.display = 'none'; return; }
+    tip.textContent = el.getAttribute('data-tip');
+    tip.style.display = 'block';
+    var left = e.clientX + 12;
+    if (left + tip.offsetWidth > window.innerWidth - 8) left = e.clientX - tip.offsetWidth - 12;
+    tip.style.left = left + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+  });
+  dash.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
+  document.getElementById('refresh').onclick = function () { load(); };
+  load();
+})();
+</script>
+</body>
+</html>

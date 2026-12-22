@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<?!= include('Styles') ?>
+<style>
+  #board { flex: 1; overflow: auto; display: flex; gap: 12px; padding: 12px; background: var(--bg-2); align-items: flex-start; }
+  .lane { flex: none; width: 272px; background: var(--bg-3); border-radius: 10px; display: flex; flex-direction: column; max-height: 100%; }
+  .lane-h { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; font-weight: 600; }
+  .lane-h .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .lane-h .count { color: var(--text-3); font-weight: 500; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .cards { padding: 0 8px 4px; overflow-y: auto; min-height: 40px; display: flex; flex-direction: column; gap: 8px; }
+  .lane.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
+  .card { background: var(--bg); border-radius: 8px; padding: 10px 10px 9px; box-shadow: 0 1px 2px rgba(0,0,0,.08);
+    cursor: grab; border-left: 3px solid transparent; display: flex; flex-direction: column; gap: 7px; }
+  .card:hover { box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .card.dragging { opacity: .45; }
+  .card .title { font-weight: 600; line-height: 1.35; word-break: break-word; }
+  .card .parent { font-size: 11px; color: var(--text-3); }
+  .card .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--text-2); }
+  .card .meta .due.late { color: var(--danger); font-weight: 700; }
+  .card .meta .right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .add-card { margin: 4px 8px 8px; border: 0; background: transparent; text-align: left; padding: 6px 8px; border-radius: 6px; color: var(--text-2); cursor: pointer; }
+  .add-card:hover { background: rgba(0,0,0,.05); color: var(--text); }
+  .quick { margin: 4px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+</style>
+</head>
+<body data-sheet="<?= sheetName ?>">
+  <div class="toolbar">
+    <h1>Cards</h1>
+    <select class="input" id="project"></select>
+    <label class="muted">Group by
+      <select class="input" id="groupBy">
+        <option value="status">Status</option><option value="priority">Priority</option><option value="assignee">Assignee</option>
+      </select>
+    </label>
+    <input class="input" id="filter" placeholder="Filter cards…" style="width:180px">
+    <select class="input" id="who"><option value="">Everyone</option></select>
+    <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="parents"> Show parent rows</label>
+    <span class="spacer"></span>
+    <button class="btn" id="refresh">Refresh</button>
+    <button class="btn primary" id="add">+ Add card</button>
+  </div>
+  <div class="warnings" id="warnings"></div>
+  <div id="board"></div>
+<?!= include('Client') ?>
+<script>
+(function () {
+  var SHEET = document.body.getAttribute('data-sheet');
+  var data = null, esc = SW.esc;
+  var groupBy = localStorage.getItem('ssGroupBy') || 'status';
+  document.getElementById('groupBy').value = groupBy;
+  var NONE = '__none__';
+
+  function load(name) { return SW.run('getProjectData', name || SHEET).then(setData); }
+  function setData(d) {
+    data = d; SHEET = d.sheetName;
+    SW.projectPicker(document.getElementById('project'), d, load);
+    SW.showWarnings(d);
+    var who = document.getElementById('who'), cur = who.value;
+    who.innerHTML = '<option value="">Everyone</option>' + SW.people(d).map(function (p) {
+      return '<option' + (p === cur ? ' selected' : '') + '>' + esc(p) + '</option>';
+    }).join('');
+    render();
+  }
+
+  function lanes() {
+    var base = groupBy === 'status' ? data.settings.statuses.slice()
+      : groupBy === 'priority' ? data.settings.priorities.slice()
+      : SW.people(data).filter(function (p) { return data.tasks.some(function (t) { return t.assignee === p; }); });
+    data.tasks.forEach(function (t) { var v = t[groupBy]; if (v && base.indexOf(v) < 0) base.push(v); });
+    base.push(NONE);
+    return base;
+  }
+  function laneLabel(v) {
+    if (v !== NONE) return groupBy === 'assignee' ? SW.displayName(v) : v;
+    return groupBy === 'assignee' ? 'Unassigned' : 'No ' + groupBy;
+  }
+  function laneColor(v) {
+    if (v === NONE) return '#c9cdd3';
+    if (groupBy === 'status') return SW.statusStyle(v, data).bar;
+    if (groupBy === 'priority') return (data.priorityColors[v] || { fg: '#8a8f96' }).fg;
+    return '#6a4ce2';
+  }
+
+  function filtered() {
+    var q = document.getElementById('filter').value.trim().toLowerCase();
+    var who = document.getElementById('who').value;
+    var parents = document.getElementById('parents').checked;
+    return data.tasks.filter(function (t) {
+      if (!parents && t.hasChildren) return false;
+      if (who && t.assignee !== who) return false;
+      if (q && (t.name + ' ' + t.notes + ' ' + t.assignee + ' ' + t.id).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+  }
+
+  function parentName(t) {
+    if (!t.parentId) return '';
+    var p = data.tasks.filter(function (x) { return x.id === t.parentId; })[0];
+    return p ? p.name : '';
+  }
+
+  function card(t) {
+    var late = t.end != null && t.end < data.today && t.status !== data.settings.completeStatus;
+    var c = SW.statusStyle(t.status, data).bar;
+    return '<div class="card" draggable="true" data-id="' + esc(t.id) + '" style="border-left-color:' + c + '">' +
+      (parentName(t) ? '<div class="parent">' + esc(parentName(t)) + '</div>' : '') +
+      '<div class="title">' + esc(t.name) + '</div>' +
+      (t.pct ? '<div class="progress" title="' + Math.round(t.pct * 100) + '% complete"><i style="width:' + Math.round(t.pct * 100) + '%"></i></div>' : '') +
+      '<div class="meta">' +
+        (groupBy !== 'priority' ? SW.priorityChip(t.priority, data) : '') +
+        (groupBy !== 'status' ? SW.statusChip(t.status, data) : '') +
+        (t.end != null ? '<span class="due' + (late ? ' late' : '') + '" title="' + (late ? 'Overdue' : 'Due') + '">' + (late ? '⚠ ' : '') + SW.fmt(t.end) + '</span>' : '') +
+        '<span class="right"><span class="faint">#' + esc(t.id) + '</span>' + (groupBy !== 'assignee' ? SW.avatar(t.assignee) : '') + '</span>' +
+      '</div></div>';
+  }
+
+  function render() {
+    var list = filtered();
+    var board = document.getElementById('board');
+    board.innerHTML = lanes().map(function (v) {
+      var cards = list.filter(function (t) { return (t[groupBy] || NONE) === v; });
+      return '<div class="lane" data-v="' + esc(v) + '">' +
+        '<div class="lane-h"><span class="dot" style="background:' + laneColor(v) + '"></span>' + esc(laneLabel(v)) +
+        '<span class="count">' + cards.length + '</span></div>' +
+        '<div class="cards">' + cards.map(card).join('') + '</div>' +
+        '<button class="add-card" data-v="' + esc(v) + '">+ Add card</button></div>';
+    }).join('');
+  }
+
+  function valueFor(v) { return v === NONE ? '' : v; }
+  function taskById(id) { return data.tasks.filter(function (t) { return t.id === id; })[0]; }
+
+  /* drag & drop */
+  var dragId = null;
+  var board = document.getElementById('board');
+  board.addEventListener('dragstart', function (e) {
+    var c = e.target.closest('.card'); if (!c) return;
+    dragId = c.getAttribute('data-id');
+    c.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragId);
+  });
+  board.addEventListener('dragend', function (e) {
+    var c = e.target.closest('.card'); if (c) c.classList.remove('dragging');
+    document.querySelectorAll('.lane.over').forEach(function (l) { l.classList.remove('over'); });
+  });
+  board.addEventListener('dragover', function (e) {
+    var lane = e.target.closest('.lane'); if (!lane || !dragId) return;
+    e.preventDefault();
+    document.querySelectorAll('.lane.over').forEach(function (l) { if (l !== lane) l.classList.remove('over'); });
+    lane.classList.add('over');
+  });
+  board.addEventListener('drop', function (e) {
+    var lane = e.target.closest('.lane'); if (!lane || !dragId) return;
+    e.preventDefault();
+    var id = dragId; dragId = null;
+    lane.classList.remove('over');
+    var t = taskById(id), v = valueFor(lane.getAttribute('data-v'));
+    if ((t[groupBy] || '') === v) return;
+    var changes = {}; changes[groupBy] = v;
+    // optimistic move
+    t[groupBy] = v;
+    if (groupBy === 'status' && v === data.settings.completeStatus) t.pct = 1;
+    render();
+    SW.run('updateTask', SHEET, id, changes).then(setData, function () { load(); });
+  });
+
+  board.addEventListener('click', function (e) {
+    var add = e.target.closest('.add-card');
+    if (add) { quickAdd(add); return; }
+    var c = e.target.closest('.card');
+    if (c) SW.openTaskModal(taskById(c.getAttribute('data-id')), data, setData);
+  });
+
+  function quickAdd(btn) {
+    var v = valueFor(btn.getAttribute('data-v'));
+    var box = document.createElement('div');
+    box.className = 'quick';
+    box.innerHTML = '<textarea class="input" rows="2" placeholder="Task name — Enter to add, Esc to cancel"></textarea>' +
+      '<div style="display:flex;gap:6px"><button class="btn primary small">Add</button><button class="btn small">Cancel</button>' +
+      '<button class="btn small" style="margin-left:auto">More…</button></div>';
+    btn.replaceWith(box);
+    var ta = box.querySelector('textarea'); ta.focus();
+    var fields = function () { var f = { name: ta.value.trim(), start: data.today, duration: 1 }; f[groupBy] = v; return f; };
+    var submit = function () {
+      var f = fields();
+      if (!f.name) return;
+      ta.disabled = true;
+      SW.run('addTask', SHEET, f, {}).then(function (r) { SW.toast('Card added'); setData(r.data); }, function () { ta.disabled = false; });
+    };
+    var btns = box.querySelectorAll('button');
+    btns[0].onclick = submit;
+    btns[1].onclick = render;
+    btns[2].onclick = function () { var f = fields(); SW.openTaskModal(null, data, setData, f); };
+    ta.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+      if (e.key === 'Escape') { e.stopPropagation(); render(); }
+    });
+  }
+
+  document.getElementById('groupBy').onchange = function (e) { groupBy = e.target.value; localStorage.setItem('ssGroupBy', groupBy); render(); };
+  document.getElementById('filter').oninput = render;
+  document.getElementById('who').onchange = render;
+  document.getElementById('parents').onchange = render;
+  document.getElementById('refresh').onclick = function () { load(); };
+  document.getElementById('add').onclick = function () { SW.openTaskModal(null, data, setData); };
+  load();
+})();
+</script>
+</body>
+</html>

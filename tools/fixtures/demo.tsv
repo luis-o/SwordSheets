@@ -1,0 +1,26 @@
+ID	Task	Level	Assignee	Status	Priority	Start	End	Duration	Predecessors	% Complete	Notes	Calendar
+1	Discovery	0	ana@example.com								Research and scope v2.0	
+2	Kick-off workshop	1	ana@example.com	Complete	High	2026-11-16		1		100%		
+3	User research interviews	1	rita@example.com	Complete	High			10	2	100%	12 interviews	
+4	Competitive analysis	1	joao@example.com	Complete	Medium			5	2SS+1	100%	Runs alongside research	
+5	Requirements document	1	ana@example.com	In Progress	High			6	3, 4	60%	Late: still waiting on legal input	
+6	Discovery sign-off	1	ana@example.com	Not Started	High			0	5	0%	Milestone	
+7	Design	0	marta@example.com									
+8	Wireframes	1	marta@example.com	Not Started	High			8	6	0%		
+9	Visual design	1	marta@example.com	Not Started	High			10	8SS+4	0%	Starts 4 days into wireframes	
+10	Usability test on prototype	1	rita@example.com	Not Started	Medium			5	9FF+2	0%	Finishes 2 days after visual design	
+11	Design freeze	1	marta@example.com	Not Started	High			0	10	0%	Milestone	
+12	Build	0	pedro@example.com									
+13	Backend API v2	1	pedro@example.com	In Progress	High	2026-12-07		20		15%	Started early, independent of discovery	Standard
+14	Mobile apps	1	sofia@example.com									
+15	iOS app	2	sofia@example.com	Not Started	High			25	11	0%		Six-day
+16	Android app	2	tiago@example.com	Not Started	High			25	15SS+2	0%		Every day
+17	Payments integration	1	pedro@example.com	Not Started	Medium			8	13	0%		
+18	Analytics & tracking	1	joao@example.com	Blocked	Low			4	13SS+10	0%	Blocked: waiting for tracking plan	
+19	Feature complete	1	pedro@example.com	Not Started	High			0	16, 17	0%	Milestone	
+20	Launch	0	ana@example.com									
+21	QA & regression	1	rita@example.com	Not Started	High			10	19	0%		
+22	Beta programme	1	ana@example.com	Not Started	Medium			10	21SS+5	0%		
+23	App store submission	1	sofia@example.com	Not Started	High			3	21	0%		
+24	Marketing campaign prep	1	joao@example.com	Not Started	Medium			15	11	0%	Has float - not on critical path	
+25	Go-live	1	ana@example.com	Not Started	High			0	22, 23, 24	0%	Milestone	

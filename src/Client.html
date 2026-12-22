@@ -1,0 +1,332 @@
+<div id="toast"></div>
+<div class="busy" id="busy"></div>
+<div class="modal-back" id="modalBack"><div class="modal" id="modal"></div></div>
+<script>
+/* SmartSword shared client helpers. Dates are day numbers (days since 1970-01-01, UTC). */
+var SW = (function () {
+  var pending = 0;
+  function busy(delta) {
+    pending += delta;
+    document.getElementById('busy').classList.toggle('on', pending > 0);
+  }
+
+  function run(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    busy(1);
+    return new Promise(function (resolve, reject) {
+      var r = google.script.run
+        .withSuccessHandler(function (v) { busy(-1); resolve(v); })
+        .withFailureHandler(function (e) { busy(-1); toast(e && e.message ? e.message : String(e), true); reject(e); });
+      r[name].apply(r, args);
+    });
+  }
+
+  var toastTimer;
+  function toast(msg, isError) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = 'show' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = ''; }, isError ? 6000 : 2500);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var DOWS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function date(d) { return new Date(d * 864e5); }
+  function iso(d) { return d == null ? '' : date(d).toISOString().slice(0, 10); }
+  function parseIso(s) {
+    var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5) : null;
+  }
+  function dow(d) { return date(d).getUTCDay(); }
+  function fmt(d, withYear) {
+    if (d == null) return '';
+    var x = date(d);
+    return x.getUTCDate() + ' ' + MONTHS[x.getUTCMonth()] + (withYear ? ' ' + x.getUTCFullYear() : '');
+  }
+  function isWorking(d, settings) {
+    return settings.workingDays.indexOf(dow(d)) >= 0 && settings.holidays.indexOf(d) < 0;
+  }
+
+  var AVATAR = ['#257de0', '#f47230', '#00a888', '#d28e05', '#e24d8b', '#008a17', '#6a4ce2', '#ec4647'];
+  function initials(s) {
+    s = String(s || '').split('@')[0].replace(/[._-]+/g, ' ').trim();
+    if (!s) return '?';
+    var p = s.split(/\s+/);
+    return ((p[0][0] || '') + (p.length > 1 ? p[p.length - 1][0] : (p[0][1] || ''))).toUpperCase();
+  }
+  function avatar(s) {
+    if (!s) return '';
+    var h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return '<span class="avatar" title="' + esc(s) + '" style="background:' + AVATAR[h % AVATAR.length] + '">' + esc(initials(s)) + '</span>';
+  }
+  function displayName(s) { return String(s || '').split('@')[0]; }
+
+  function statusStyle(status, data) {
+    var c = data.statusColors[status];
+    return c || { bg: '#efefef', fg: '#444444', bar: '#9c9c9c' };
+  }
+  function statusChip(status, data) {
+    if (!status) return '';
+    var c = statusStyle(status, data);
+    return '<span class="chip" style="background:' + c.bg + ';color:' + c.fg + '">' + esc(status) + '</span>';
+  }
+  function priorityChip(p, data) {
+    if (!p) return '';
+    var c = data.priorityColors[p] || { bg: '#efefef', fg: '#444' };
+    return '<span class="chip" style="background:' + c.bg + ';color:' + c.fg + '">' + esc(p) + '</span>';
+  }
+
+  function showWarnings(data) {
+    var el = document.getElementById('warnings');
+    if (!el) return;
+    el.classList.toggle('on', data.warnings.length > 0);
+    el.textContent = data.warnings.length ? '⚠ ' + data.warnings.slice(0, 4).join(' · ') : '';
+  }
+
+  /* -------- Task modal -------- */
+  function closeModal() { document.getElementById('modalBack').classList.remove('open'); }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+  document.getElementById('modalBack').addEventListener('mousedown', function (e) {
+    if (e.target.id === 'modalBack') closeModal();
+  });
+
+  /**
+   * Open the edit (task) or create (task == null) dialog.
+   * onDone(newProjectData) is called after saving.
+   * defaults: initial values for a new task, plus optional parentId.
+   */
+  function openTaskModal(task, data, onDone, defaults) {
+    var isNew = !task;
+    var t = task || Object.assign({ name: '', assignee: '', status: data.settings.statuses[0] || '', priority: '',
+      start: data.today, end: null, duration: 1, predecessors: '', pct: 0, notes: '', extra: {} }, defaults || {});
+    var parent = !!t.hasChildren;
+    var opt = function (list, v) {
+      var arr = list.slice();
+      if (v && arr.indexOf(v) < 0) arr.push(v);
+      return '<option value=""></option>' + arr.map(function (o) {
+        return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>';
+      }).join('');
+    };
+    var dis = parent ? ' disabled' : '';
+    var h = '<h2>' + (isNew ? 'New task' : 'Task ' + esc(t.id)) + '</h2><div class="grid">' +
+      '<label class="field full">Task<input class="input" data-k="name" value="' + esc(t.name) + '" required></label>' +
+      (data.hasColumn.assignee ? '<label class="field">Assignee<input class="input" data-k="assignee" type="email" list="swPeople" value="' + esc(t.assignee) + '"></label>' : '') +
+      (data.hasColumn.status ? '<label class="field">Status<select class="input" data-k="status">' + opt(data.settings.statuses, t.status) + '</select></label>' : '') +
+      (data.hasColumn.priority ? '<label class="field">Priority<select class="input" data-k="priority">' + opt(data.settings.priorities, t.priority) + '</select></label>' : '') +
+      (data.hasColumn.pct ? '<label class="field">% Complete<input class="input" data-k="pct" type="number" min="0" max="100" step="5" value="' + Math.round((t.pct || 0) * 100) + '"' + dis + '></label>' : '') +
+      '<label class="field">Start<input class="input" data-k="start" type="date" value="' + iso(t.start) + '"' + dis + '></label>' +
+      '<label class="field">End<input class="input" data-k="end" type="date" value="' + iso(t.end) + '"' + dis + '></label>' +
+      '<label class="field">Duration (working days)<input class="input" data-k="duration" type="number" min="0" value="' + (t.duration == null ? '' : t.duration) + '"' + dis + '></label>' +
+      (data.hasColumn.predecessors ? '<label class="field">Predecessors<input class="input" data-k="predecessors" placeholder="e.g. 3, 5SS+2" value="' + esc(t.predecessors) + '"></label>' : '') +
+      (data.hasColumn.calendar ? '<label class="field">Calendar<select class="input" data-k="calendar">' +
+        '<option value="">Default working days</option>' +
+        (data.settings.calendars || []).map(function (c) {
+          return '<option value="' + esc(c.name) + '"' + (String(t.calendar || '').toLowerCase() === c.name.toLowerCase() ? ' selected' : '') + '>' +
+            esc(c.name) + ' (' + esc(c.days) + ')</option>';
+        }).join('') +
+        (t.calendar && !(data.settings.calendars || []).some(function (c) { return c.name.toLowerCase() === String(t.calendar).toLowerCase(); })
+          ? '<option selected value="' + esc(t.calendar) + '">' + esc(t.calendar) + ' (not in Settings)</option>' : '') +
+        '</select></label>' : '') +
+      (data.hasColumn.notes ? '<label class="field full">Notes<textarea class="input" data-k="notes" rows="3">' + esc(t.notes) + '</textarea></label>' : '') +
+      data.extraColumns.map(function (c) {
+        return '<label class="field">' + esc(c) + '<input class="input" data-k="x:' + esc(c) + '" value="' + esc((t.extra || {})[c] || '') + '"></label>';
+      }).join('') +
+      '</div>' +
+      (parent ? '<p class="note">Parent row: dates, duration and % complete roll up from its children.</p>' : '') +
+      (t.driven ? '<p class="note">Start comes from the predecessors. If you change it, SmartSword keeps the link and adjusts its lag (e.g. 6 → 6+3).</p>' : '') +
+      (parent ? '<p class="note">Predecessors on a parent row apply to every task inside it (FS or SS).</p>' : '') +
+      '<datalist id="swPeople">' + people(data).map(function (p) { return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+      '<div class="actions">' +
+      (!isNew ? '<button class="btn danger left" id="mDel">Delete</button>' : '') +
+      '<button class="btn" id="mCancel">Cancel</button><button class="btn primary" id="mSave">' + (isNew ? 'Add task' : 'Save') + '</button></div>';
+    var m = document.getElementById('modal');
+    m.innerHTML = h;
+    document.getElementById('modalBack').classList.add('open');
+    m.querySelector('[data-k="name"]').focus();
+    document.getElementById('mCancel').onclick = closeModal;
+
+    var read = function () {
+      var out = {};
+      m.querySelectorAll('[data-k]').forEach(function (el) {
+        if (el.disabled) return;
+        var k = el.getAttribute('data-k'), v = el.value;
+        if (k === 'start' || k === 'end') v = parseIso(v);
+        else if (k === 'pct') v = v === '' ? 0 : Number(v) / 100;
+        else if (k === 'duration') v = v === '' ? '' : Number(v);
+        out[k] = v;
+      });
+      return out;
+    };
+    var cur = function (k) {
+      if (k.indexOf('x:') === 0) return (t.extra || {})[k.slice(2)] || '';
+      return t[k];
+    };
+    document.getElementById('mSave').onclick = function () {
+      var vals = read();
+      if (!String(vals.name || '').trim()) { toast('Task name is required', true); return; }
+      var p;
+      if (isNew) {
+        var fields = {};
+        Object.keys(vals).forEach(function (k) { if (vals[k] !== '' && vals[k] != null) fields[k] = vals[k]; });
+        if ('end' in fields && 'duration' in fields && fields.start != null) delete fields.end; // duration wins
+        p = run('addTask', data.sheetName, fields, { parentId: t.parentId || '' }).then(function (r) { return r.data; });
+      } else {
+        var changes = {};
+        Object.keys(vals).forEach(function (k) {
+          var a = vals[k], b = cur(k);
+          if (k === 'pct') { if (Math.abs((a || 0) - (b || 0)) > 0.004) changes[k] = a; return; }
+          if (String(a == null ? '' : a) !== String(b == null ? '' : b)) changes[k] = a;
+        });
+        // If both end and duration were typed, prefer the field that actually changed.
+        if ('end' in changes && 'duration' in changes) delete changes.end;
+        if (!Object.keys(changes).length) { closeModal(); return; }
+        p = run('updateTask', data.sheetName, t.id, changes);
+      }
+      document.getElementById('mSave').disabled = true;
+      p.then(function (d) { closeModal(); toast(isNew ? 'Task added' : 'Saved'); onDone(d); },
+        function () { document.getElementById('mSave').disabled = false; });
+    };
+    var del = document.getElementById('mDel');
+    if (del) {
+      var armed = false;
+      del.onclick = function () {
+        if (!armed) {
+          armed = true;
+          del.textContent = t.hasChildren ? 'Delete task and its children?' : 'Click again to delete';
+          return;
+        }
+        del.disabled = true;
+        run('deleteTask', data.sheetName, t.id).then(function (d) { closeModal(); toast('Deleted'); onDone(d); },
+          function () { del.disabled = false; });
+      };
+    }
+  }
+
+  function people(data) {
+    var s = {};
+    data.tasks.forEach(function (t) { if (t.assignee) s[t.assignee] = true; });
+    if (data.user) s[data.user] = true;
+    return Object.keys(s).sort();
+  }
+
+  /** Fill a <select> with project sheets; switching reloads with that sheet. */
+  function projectPicker(sel, data, onChange) {
+    sel.innerHTML = data.projects.map(function (p) {
+      return '<option' + (p === data.sheetName ? ' selected' : '') + '>' + esc(p) + '</option>';
+    }).join('');
+    sel.style.display = data.projects.length > 1 ? '' : 'none';
+    sel.onchange = function () { onChange(sel.value); };
+  }
+
+  return {
+    run: run, toast: toast, esc: esc, iso: iso, parseIso: parseIso, fmt: fmt, dow: dow, date: date,
+    isWorking: isWorking, MONTHS: MONTHS, DOWS: DOWS, avatar: avatar, initials: initials,
+    displayName: displayName, statusStyle: statusStyle, statusChip: statusChip, priorityChip: priorityChip,
+    openTaskModal: openTaskModal, closeModal: closeModal, showWarnings: showWarnings, people: people,
+    projectPicker: projectPicker
+  };
+})();
+
+/* Resizable view dialogs. Sheets dialogs have a fixed size, but the page inside
+   can change it with google.script.host.setWidth/setHeight: drag the corner
+   grip, or use the maximise button. The size is remembered for next time. */
+(function () {
+  var host = window.google && google.script && google.script.host;
+  if (!host || !host.setWidth || !document.body.hasAttribute('data-sheet')) return;
+  var KEY = 'ssDialogSize', MIN_W = 640, MIN_H = 420;
+  var st = document.createElement('style');
+  st.textContent =
+    '.sw-grip{position:fixed;right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;z-index:9999;touch-action:none;' +
+    'background:linear-gradient(135deg,transparent 45%,#9aa0a6 45%,#9aa0a6 52%,transparent 52%,transparent 66%,#9aa0a6 66%,#9aa0a6 73%,transparent 73%)}' +
+    '.sw-max{position:fixed;right:24px;bottom:3px;z-index:9999;height:20px;min-width:24px;border:1px solid #dadce0;background:#fff;' +
+    'border-radius:4px;font-size:12px;line-height:16px;padding:0 5px;cursor:pointer;color:#5f6368;opacity:.85}' +
+    '.sw-max:hover{opacity:1;background:#f1f3f4}' +
+    'body.sw-resizing,body.sw-resizing *{cursor:nwse-resize!important;user-select:none!important}' +
+    '.sw-size{position:fixed;right:52px;bottom:4px;z-index:9999;font-size:11px;color:#5f6368;background:#fff;padding:1px 6px;border-radius:4px;display:none}';
+  document.head.appendChild(st);
+  var grip = document.createElement('div'); grip.className = 'sw-grip'; grip.title = 'Drag to resize';
+  var max = document.createElement('button'); max.className = 'sw-max'; max.title = 'Maximise / restore'; max.textContent = '⤢';
+  var badge = document.createElement('div'); badge.className = 'sw-size';
+  document.body.appendChild(grip); document.body.appendChild(max); document.body.appendChild(badge);
+
+  var cur = { w: window.innerWidth, h: window.innerHeight };
+  function apply(w, h) {
+    w = Math.max(MIN_W, Math.round(w)); h = Math.max(MIN_H, Math.round(h));
+    if (w === cur.w && h === cur.h) return;
+    cur = { w: w, h: h };
+    host.setWidth(w); host.setHeight(h);
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch (e) {} }
+  // Largest size that fits the browser window. The dialog grows from its
+  // top-left corner, so we need its position: a pointer event gives it
+  // (screen position minus position inside the dialog). window.outerWidth in
+  // the dialog reports the browser window's size.
+  var origin = null; // dialog's top-left, in screen pixels
+  var pending = null; // remembered size, applied once we know where the dialog is
+  function track(e) {
+    origin = { x: e.screenX - e.clientX, y: e.screenY - e.clientY };
+    if (pending) {
+      var m = maxSize(), p = pending; pending = null;
+      apply(Math.min(p.w, m.w), Math.min(p.h, m.h));
+    }
+  }
+  function maxSize() {
+    var right = window.screenX + window.outerWidth, bottom = window.screenY + window.outerHeight;
+    if (origin) return { w: right - origin.x - 24, h: bottom - origin.y - 24 };
+    return { w: window.outerWidth - 120, h: window.outerHeight - 260 };
+  }
+  document.addEventListener('pointermove', track, { passive: true });
+
+  // Restore the last size the user chose.
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && saved.w && saved.h && (Math.abs(saved.w - cur.w) > 8 || Math.abs(saved.h - cur.h) > 8)) pending = saved;
+  } catch (e) {}
+
+  var drag = null, raf = 0;
+  grip.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    track(e);
+    grip.setPointerCapture(e.pointerId);
+    // Screen coordinates stay stable while the dialog itself moves and grows.
+    drag = { x: e.screenX, y: e.screenY, w: cur.w, h: cur.h };
+    document.body.classList.add('sw-resizing');
+    badge.style.display = 'block';
+  });
+  grip.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    // The dialog keeps its top-left corner, so the corner follows the pointer.
+    var m = maxSize();
+    var w = Math.min(m.w, drag.w + e.screenX - drag.x), h = Math.min(m.h, drag.h + e.screenY - drag.y);
+    badge.textContent = Math.max(MIN_W, Math.round(w)) + ' × ' + Math.max(MIN_H, Math.round(h));
+    if (raf) return;
+    raf = requestAnimationFrame(function () { raf = 0; apply(w, h); });
+  });
+  function end() {
+    if (!drag) return;
+    drag = null;
+    document.body.classList.remove('sw-resizing');
+    badge.style.display = 'none';
+    save();
+  }
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+
+  var before = null;
+  max.addEventListener('click', function (e) {
+    track(e);
+    var m = maxSize();
+    if (before && Math.abs(cur.w - m.w) < 4 && Math.abs(cur.h - m.h) < 4) { apply(before.w, before.h); before = null; max.textContent = '⤢'; }
+    else { before = { w: cur.w, h: cur.h }; apply(m.w, m.h); max.textContent = '⤡'; }
+    save();
+  });
+})();
+</script>

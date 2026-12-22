@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<?!= include('Styles') ?>
+<style>
+  #app { flex: 1; display: flex; min-height: 0; }
+  #list { width: 230px; border-right: 1px solid var(--line); overflow: auto; padding: 10px; background: var(--bg-2); flex: none; }
+  #list .f { padding: 8px 10px; border-radius: 6px; cursor: pointer; margin-bottom: 2px; }
+  #list .f:hover { background: var(--bg-3); }
+  #list .f.on { background: var(--accent-bg); color: var(--accent-2); font-weight: 600; }
+  #list .f small { display: block; color: var(--text-3); font-weight: 400; }
+  #editor { flex: 1; overflow: auto; padding: 16px 20px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 14px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #f0f1f3; font-size: 12px; }
+  th { color: var(--text-3); font-size: 11px; font-weight: 600; }
+  td .input { height: 26px; width: 100%; }
+  tr.off td:not(:first-child) { opacity: .4; }
+  .link { display: flex; gap: 6px; align-items: center; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 8px; }
+  .link input { flex: 1; }
+  .footer { display: flex; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line); }
+  .footer .spacer { flex: 1; }
+</style>
+</head>
+<body>
+  <div id="app"><div id="list"></div><div id="editor"><div class="faint">Loading…</div></div></div>
+  <div class="footer">
+    <button class="btn danger" id="del">Delete form</button>
+    <span class="spacer"></span>
+    <button class="btn" id="fill">Save & fill in</button>
+    <button class="btn primary" id="save">Save form</button>
+  </div>
+<?!= include('Client') ?>
+<script>
+(function () {
+  var esc = SW.esc, B = null, form = null;
+
+  function blank() {
+    var sid = String(B.activeSheetId);
+    var cat = B.catalogs[sid] || B.catalogs[Object.keys(B.catalogs)[0]];
+    return { id: '', title: 'New request form', description: '', confirmation: 'Thanks! Your request was received.',
+      sheetId: sid in B.catalogs ? sid : Object.keys(B.catalogs)[0],
+      fields: cat.fields.filter(function (f) { return ['name', 'assignee', 'priority', 'end', 'notes'].indexOf(f.key) >= 0; })
+        .map(function (f) { return { key: f.key, label: f.key === 'end' ? 'Needed by' : f.label, required: f.key === 'name', help: '', defaultValue: '' }; }),
+      hiddenDefaults: [] };
+  }
+
+  function load() {
+    SW.run('getFormBuilderData').then(function (b) {
+      B = b;
+      form = form && form.id ? (B.forms.filter(function (f) { return f.id === form.id; })[0] || blank()) : (B.forms[0] || blank());
+      render();
+    });
+  }
+
+  function renderList() {
+    document.getElementById('list').innerHTML = '<button class="btn small" id="new" style="width:100%;margin-bottom:8px">+ New form</button>' +
+      B.forms.map(function (f) {
+        var cat = B.catalogs[String(f.sheetId)];
+        return '<div class="f' + (form.id === f.id ? ' on' : '') + '" data-id="' + esc(f.id) + '">' + esc(f.title) +
+          '<small>' + esc(cat ? cat.name : 'missing sheet') + '</small></div>';
+      }).join('') + (form.id ? '' : '<div class="f on">' + esc(form.title) + '<small>unsaved</small></div>');
+  }
+
+  function render() {
+    renderList();
+    var cat = B.catalogs[String(form.sheetId)];
+    var chosen = {};
+    form.fields.forEach(function (f) { chosen[f.key] = f; });
+    var ordered = form.fields.filter(function (f) { return cat.fields.some(function (c) { return c.key === f.key; }); })
+      .concat(cat.fields.filter(function (c) { return !chosen[c.key]; }).map(function (c) { return { key: c.key, label: c.label, off: true }; }));
+    var catByKey = {};
+    cat.fields.forEach(function (c) { catByKey[c.key] = c; });
+    var hidden = {};
+    (form.hiddenDefaults || []).forEach(function (h) { hidden[h.key] = h.value; });
+
+    var h = '<div class="row2"><label class="field">Form title<input class="input" id="title" value="' + esc(form.title) + '"></label>' +
+      '<label class="field">Adds rows to<select class="input" id="sheet">' + Object.keys(B.catalogs).map(function (k) {
+        return '<option value="' + esc(k) + '"' + (k === String(form.sheetId) ? ' selected' : '') + '>' + esc(B.catalogs[k].name) + '</option>';
+      }).join('') + '</select></label></div>' +
+      '<label class="field" style="margin-bottom:12px">Description<textarea class="input" id="desc" rows="2">' + esc(form.description) + '</textarea></label>' +
+      '<div class="muted" style="font-weight:600;margin-top:4px">Fields <span class="faint" style="font-weight:400">— tick to show; untick and give a value to set it silently on every submission</span></div>' +
+      '<table><thead><tr><th style="width:34px">Show</th><th>Column</th><th>Label on form</th><th>Help text</th><th style="width:60px">Required</th><th>Default / hidden value</th><th style="width:56px"></th></tr></thead><tbody>' +
+      ordered.map(function (f, i) {
+        var c = catByKey[f.key];
+        var def = f.off ? (hidden[f.key] == null ? '' : hidden[f.key]) : (f.defaultValue || '');
+        if (f.off && typeof def === 'number') def = c.type === 'date' ? SW.iso(def) : c.type === 'percent' ? Math.round(def * 100) : def;
+        def = String(def);
+        var defInput = c.type === 'select'
+          ? '<select class="input" data-p="defaultValue"><option value=""></option>' + c.options.map(function (o) { return '<option' + (o === def ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>'
+          : '<input class="input" data-p="defaultValue" value="' + esc(def) + '"' + (c.type === 'date' ? ' placeholder="yyyy-mm-dd"' : '') + '>';
+        return '<tr data-k="' + esc(f.key) + '" class="' + (f.off ? 'off' : '') + '">' +
+          '<td><input type="checkbox" data-p="on"' + (f.off ? '' : ' checked') + (f.key === 'name' ? ' disabled' : '') + '></td>' +
+          '<td class="muted">' + esc(c.label) + '</td>' +
+          '<td><input class="input" data-p="label" value="' + esc(f.label || c.label) + '"></td>' +
+          '<td><input class="input" data-p="help" value="' + esc(f.help || '') + '"></td>' +
+          '<td style="text-align:center"><input type="checkbox" data-p="required"' + (f.required || f.key === 'name' ? ' checked' : '') + (f.key === 'name' ? ' disabled' : '') + '></td>' +
+          '<td>' + defInput + '</td>' +
+          '<td><button class="btn small" data-mv="-1" title="Move up">↑</button></td></tr>';
+      }).join('') + '</tbody></table>' +
+      '<label class="field">Message after submitting<input class="input" id="confirm" value="' + esc(form.confirmation || '') + '"></label>';
+
+    if (form.id) {
+      h += '<div style="margin-top:16px;font-weight:600" class="muted">Share</div>';
+      if (B.webAppUrl) {
+        var url = B.webAppUrl + '?form=' + encodeURIComponent(form.id);
+        h += '<div class="link"><input class="input" readonly id="url" value="' + esc(url) + '"><button class="btn small" id="copy">Copy link</button></div>';
+      } else {
+        h += '<div class="link"><div class="muted" style="font-size:12px">To share this form with a link, open <b>Extensions › Apps Script</b>, then <b>Deploy › New deployment › Web app</b> ' +
+          '(execute as <i>Me</i>; choose who has access). Reopen this dialog and the link appears here.</div></div>';
+      }
+    }
+    document.getElementById('editor').innerHTML = h;
+    document.getElementById('del').style.visibility = form.id ? 'visible' : 'hidden';
+
+    document.getElementById('sheet').onchange = function (e) {
+      collect();
+      form.sheetId = e.target.value;
+      var c2 = B.catalogs[form.sheetId];
+      form.fields = form.fields.filter(function (f) { return c2.fields.some(function (c) { return c.key === f.key; }); });
+      if (!form.fields.some(function (f) { return f.key === 'name'; })) form.fields.unshift({ key: 'name', label: 'Task', required: true });
+      render();
+    };
+    var copy = document.getElementById('copy');
+    if (copy) copy.onclick = function () {
+      var u = document.getElementById('url'); u.select();
+      try { document.execCommand('copy'); SW.toast('Link copied'); } catch (e) { SW.toast('Select the link and copy it'); }
+    };
+  }
+
+  function collect() {
+    form.title = document.getElementById('title').value.trim();
+    form.description = document.getElementById('desc').value;
+    form.confirmation = document.getElementById('confirm').value;
+    form.sheetId = document.getElementById('sheet').value;
+    var fields = [], hidden = [];
+    document.querySelectorAll('tbody tr').forEach(function (tr) {
+      var k = tr.getAttribute('data-k');
+      var g = function (p) { return tr.querySelector('[data-p="' + p + '"]'); };
+      var on = g('on').checked || k === 'name';
+      var def = g('defaultValue').value.trim();
+      if (on) fields.push({ key: k, label: g('label').value.trim(), help: g('help').value.trim(), required: g('required').checked || k === 'name', defaultValue: def });
+      else if (def) hidden.push({ key: k, value: hiddenValue(k, def) });
+    });
+    form.fields = fields;
+    form.hiddenDefaults = hidden;
+  }
+  function hiddenValue(k, v) {
+    if (k === 'start' || k === 'end') return SW.parseIso(v);
+    if (k === 'duration') return Number(v) || 0;
+    if (k === 'pct') return Math.max(0, Math.min(100, Number(v) || 0)) / 100;
+    return v;
+  }
+
+  function save() {
+    collect();
+    return SW.run('saveForm', form).then(function (b) {
+      B = b;
+      form = JSON.parse(JSON.stringify(B.forms.filter(function (f) { return f.id === b.savedId; })[0]));
+      SW.toast('Form saved');
+      render();
+      return form;
+    });
+  }
+
+  document.getElementById('editor').addEventListener('change', function (e) {
+    if (e.target.getAttribute('data-p') === 'on') e.target.closest('tr').classList.toggle('off', !e.target.checked);
+  });
+  document.getElementById('editor').addEventListener('click', function (e) {
+    var mv = e.target.closest('[data-mv]');
+    if (!mv) return;
+    var tr = mv.closest('tr'), prev = tr.previousElementSibling;
+    if (prev) tr.parentNode.insertBefore(tr, prev);
+  });
+  document.getElementById('list').addEventListener('click', function (e) {
+    if (e.target.id === 'new') { form = blank(); render(); return; }
+    var f = e.target.closest('.f[data-id]');
+    if (f) { form = JSON.parse(JSON.stringify(B.forms.filter(function (x) { return x.id === f.getAttribute('data-id'); })[0])); render(); }
+  });
+  document.getElementById('save').onclick = save;
+  document.getElementById('fill').onclick = function () {
+    save().then(function (f) { google.script.run.openFormDialog(f.id, false); });
+  };
+  var armed = false;
+  document.getElementById('del').onclick = function () {
+    if (!form.id) return;
+    if (!armed) { armed = true; this.textContent = 'Click again to delete'; return; }
+    armed = false; this.textContent = 'Delete form';
+    SW.run('deleteForm', form.id).then(function (b) { B = b; form = B.forms[0] || blank(); render(); SW.toast('Form deleted'); });
+  };
+  load();
+})();
+</script>
+</body>
+</html>

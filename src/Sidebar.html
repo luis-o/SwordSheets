@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<?!= include('Styles') ?>
+<style>
+  body { overflow: auto; display: block; }
+  .wrap { padding: 12px; }
+  h2 { font-size: 15px; margin: 0 0 4px; line-height: 1.3; word-break: break-word; }
+  .kv { display: grid; grid-template-columns: 92px 1fr; gap: 4px 8px; font-size: 12px; margin: 10px 0 14px; }
+  .kv dt { color: var(--text-3); }
+  .kv dd { margin: 0; word-break: break-word; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+  .tabs button { border: 0; background: none; padding: 8px 10px; cursor: pointer; color: var(--text-2); border-bottom: 2px solid transparent; }
+  .tabs button.on { color: var(--accent-2); border-bottom-color: var(--accent); font-weight: 600; }
+  .item { display: flex; gap: 8px; padding: 8px 0; border-bottom: 1px solid #f0f1f3; font-size: 12px; }
+  .item .body { min-width: 0; flex: 1; }
+  .item .who { font-weight: 600; }
+  .item .when { color: var(--text-3); font-size: 11px; }
+  .item .text { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+  .chg s { color: var(--text-3); }
+  #compose { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+  <div class="wrap" id="root"><div class="faint">Loading…</div></div>
+<?!= include('Client') ?>
+<script>
+(function () {
+  var esc = SW.esc, last = '', tab = 'comments', current = null, typing = false;
+
+  function poll() {
+    google.script.run.withSuccessHandler(function (d) {
+      var key = JSON.stringify(d);
+      if (key !== last && !typing) { last = key; current = d; render(); }
+      setTimeout(poll, 2500);
+    }).withFailureHandler(function () { setTimeout(poll, 5000); }).getRowDetails();
+  }
+
+  function render() {
+    var d = current, root = document.getElementById('root');
+    if (d.error) { root.innerHTML = '<p class="muted">' + esc(d.error) + '</p><p class="faint">The panel follows your selection.</p>'; return; }
+    var t = d.task;
+    var sc = d.statusColors[t.status] || { bg: '#efefef', fg: '#444' };
+    var kv = [
+      ['Status', t.status ? '<span class="chip" style="background:' + sc.bg + ';color:' + sc.fg + '">' + esc(t.status) + '</span>' : ''],
+      ['Assignee', esc(t.assignee)], ['Priority', esc(t.priority)],
+      ['Dates', t.start ? esc(t.start) + ' → ' + esc(t.end) : ''],
+      ['Duration', t.duration == null ? '' : t.duration + ' d'],
+      ['% Complete', Math.round((t.pct || 0) * 100) + '%'],
+      ['Predecessors', esc(t.predecessors)], ['Notes', esc(t.notes)]
+    ];
+    Object.keys(t.extra || {}).forEach(function (k) { kv.push([esc(k), esc(t.extra[k])]); });
+    var h = '<div class="faint">#' + esc(t.id) + ' · row ' + d.row + ' · ' + esc(d.sheetName) + '</div><h2>' + esc(t.name) + '</h2>' +
+      '<dl class="kv">' + kv.filter(function (x) { return x[1] !== ''; }).map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>'; }).join('') + '</dl>' +
+      '<div class="tabs"><button data-t="comments" class="' + (tab === 'comments' ? 'on' : '') + '">Comments (' + d.comments.length + ')</button>' +
+      '<button data-t="history" class="' + (tab === 'history' ? 'on' : '') + '">History (' + d.history.length + ')</button></div>';
+    if (tab === 'comments') {
+      h += '<div id="compose"><textarea class="input" id="ctext" rows="3" placeholder="Write a comment…"></textarea>' +
+        '<div style="display:flex;justify-content:flex-end"><button class="btn primary small" id="post">Comment</button></div></div>';
+      h += d.comments.length ? d.comments.slice().reverse().map(function (c) {
+        return '<div class="item">' + SW.avatar(c.user) + '<div class="body"><span class="who">' + esc(SW.displayName(c.user)) + '</span> <span class="when">' + esc(c.when) + '</span>' +
+          '<div class="text">' + esc(c.text) + '</div></div></div>';
+      }).join('') : '<p class="faint">No comments yet.</p>';
+    } else {
+      h += d.history.length ? d.history.map(function (x) {
+        var what = x.field === '(row)' ? esc(x.newValue)
+          : '<b>' + esc(x.field) + '</b> <span class="chg">' + (x.oldValue ? '<s>' + esc(x.oldValue) + '</s> → ' : '') + esc(x.newValue || '(empty)') + '</span>';
+        return '<div class="item">' + SW.avatar(x.user) + '<div class="body"><span class="who">' + esc(SW.displayName(x.user)) + '</span> <span class="when">' + esc(x.when) + '</span>' +
+          '<div class="text">' + what + '</div></div></div>';
+      }).join('') : '<p class="faint">No recorded changes. Make sure SmartSword › Enable history & auto-scheduling is on.</p>';
+    }
+    root.innerHTML = h;
+    var ta = document.getElementById('ctext');
+    if (ta) {
+      ta.onfocus = function () { typing = true; };
+      ta.onblur = function () { typing = ta.value.trim() !== ''; };
+      document.getElementById('post').onclick = function () {
+        var text = ta.value.trim();
+        if (!text) return;
+        document.getElementById('post').disabled = true;
+        SW.run('addComment', d.sheetName, t.id, text).then(function (nd) {
+          typing = false; current = nd; last = JSON.stringify(nd); render(); SW.toast('Comment added');
+        }, function () { document.getElementById('post').disabled = false; });
+      };
+    }
+  }
+
+  document.getElementById('root').addEventListener('click', function (e) {
+    var b = e.target.closest('.tabs button');
+    if (b) { tab = b.getAttribute('data-t'); render(); }
+  });
+  poll();
+})();
+</script>
+</body>
+</html>

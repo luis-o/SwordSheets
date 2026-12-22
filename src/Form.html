@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<?!= include('Styles') ?>
+<style>
+  body { overflow: auto; display: block; background: var(--bg-2); }
+  body.dialog { background: var(--bg); }
+  .sheet { max-width: 640px; margin: 24px auto; background: var(--bg); border-radius: 12px; border: 1px solid var(--line); overflow: hidden; }
+  body.dialog .sheet { margin: 0; border: 0; border-radius: 0; }
+  .band { height: 8px; background: var(--accent); }
+  .inner { padding: 20px 24px 24px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .desc { color: var(--text-2); white-space: pre-wrap; margin-bottom: 18px; }
+  .q { margin-bottom: 16px; display: flex; flex-direction: column; gap: 5px; }
+  .q > span { font-weight: 600; font-size: 13px; }
+  .q .req { color: var(--danger); }
+  .q .help { font-size: 12px; color: var(--text-3); }
+  .q .input { height: 36px; font-size: 14px; }
+  .q textarea.input { height: auto; }
+  .done { text-align: center; padding: 30px 10px; }
+  .done .ok { width: 48px; height: 48px; border-radius: 50%; background: #dff3e2; color: #006c10; display: inline-flex; align-items: center; justify-content: center; font-size: 24px; margin-bottom: 10px; }
+  .err { color: var(--danger); font-size: 12px; min-height: 16px; }
+  .picker { padding: 10px 24px 0; }
+</style>
+</head>
+<body data-form="<?= formId ?>" data-mode="<?= mode ?>">
+  <div class="sheet"><div class="band"></div><div class="picker" id="picker"></div><div class="inner" id="root"><div class="faint">Loading…</div></div></div>
+<?!= include('Client') ?>
+<script>
+(function () {
+  var esc = SW.esc;
+  var formId = document.body.getAttribute('data-form');
+  var mode = document.body.getAttribute('data-mode');
+  var inDialog = mode.indexOf('dialog') === 0;
+  if (inDialog) document.body.classList.add('dialog');
+  var def = null;
+
+  if (mode === 'dialog-picker') {
+    SW.run('listFormsBrief').then(function (list) {
+      document.getElementById('picker').innerHTML = '<select class="input" id="pick" style="width:100%">' + list.map(function (f) {
+        return '<option value="' + esc(f.id) + '"' + (f.id === formId ? ' selected' : '') + '>' + esc(f.title) + '</option>';
+      }).join('') + '</select>';
+      document.getElementById('pick').onchange = function (e) { formId = e.target.value; load(); };
+    });
+  }
+
+  function load() {
+    SW.run('getFormForRender', formId).then(function (d) { def = d; render(); }, function (e) {
+      document.getElementById('root').innerHTML = '<p class="muted">' + esc(e && e.message ? e.message : 'Form not found.') + '</p>';
+    });
+  }
+
+  function input(f) {
+    var req = f.required ? ' required' : '';
+    var v = esc(f.defaultValue || '');
+    switch (f.type) {
+      case 'select':
+        return '<select class="input" name="' + esc(f.key) + '"' + req + '><option value=""></option>' + f.options.map(function (o) {
+          return '<option' + (o === f.defaultValue ? ' selected' : '') + '>' + esc(o) + '</option>';
+        }).join('') + '</select>';
+      case 'textarea': return '<textarea class="input" rows="4" name="' + esc(f.key) + '"' + req + '>' + v + '</textarea>';
+      case 'date': return '<input class="input" type="date" name="' + esc(f.key) + '" value="' + v + '"' + req + '>';
+      case 'number': return '<input class="input" type="number" min="0" name="' + esc(f.key) + '" value="' + v + '"' + req + '>';
+      case 'percent': return '<input class="input" type="number" min="0" max="100" name="' + esc(f.key) + '" value="' + v + '" placeholder="0–100"' + req + '>';
+      case 'email': return '<input class="input" type="email" name="' + esc(f.key) + '" value="' + v + '"' + req + '>';
+      default: return '<input class="input" name="' + esc(f.key) + '" value="' + v + '"' + req + '>';
+    }
+  }
+
+  function render() {
+    document.getElementById('root').innerHTML = '<h1>' + esc(def.title) + '</h1>' +
+      (def.description ? '<div class="desc">' + esc(def.description) + '</div>' : '') +
+      '<form id="f" novalidate>' + def.fields.map(function (f) {
+        return '<label class="q"><span>' + esc(f.label) + (f.required ? ' <span class="req">*</span>' : '') + '</span>' +
+          (f.help ? '<span class="help">' + esc(f.help) + '</span>' : '') + input(f) + '</label>';
+      }).join('') +
+      '<div class="err" id="err"></div><button class="btn primary" type="submit" id="submit" style="height:36px;padding:0 20px">Submit</button></form>';
+    document.getElementById('f').onsubmit = submit;
+  }
+
+  function submit(e) {
+    e.preventDefault();
+    var form = e.target, values = {}, missing = [];
+    def.fields.forEach(function (f) {
+      var el = form.elements[f.key];
+      values[f.key] = el ? el.value : '';
+      if (f.required && !String(values[f.key]).trim()) missing.push(f.label);
+    });
+    var err = document.getElementById('err');
+    if (missing.length) { err.textContent = 'Please fill in: ' + missing.join(', '); return; }
+    err.textContent = '';
+    var btn = document.getElementById('submit');
+    btn.disabled = true; btn.textContent = 'Submitting…';
+    google.script.run.withSuccessHandler(function (r) {
+      document.getElementById('root').innerHTML = '<div class="done"><div class="ok">✓</div><h1 style="font-size:18px">' + esc(r.message) + '</h1>' +
+        '<p><button class="btn" id="again">Submit another response</button>' + (inDialog ? ' <button class="btn" id="close">Close</button>' : '') + '</p></div>';
+      document.getElementById('again').onclick = render;
+      var c = document.getElementById('close');
+      if (c) c.onclick = function () { google.script.host.close(); };
+    }).withFailureHandler(function (x) {
+      btn.disabled = false; btn.textContent = 'Submit';
+      err.textContent = x && x.message ? x.message : String(x);
+    }).submitForm(formId, values);
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>

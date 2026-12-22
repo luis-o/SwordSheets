@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<?!= include('Styles') ?>
+<style>
+  #scroller { flex: 1; overflow: auto; position: relative; }
+  #canvas { position: relative; }
+  #head { position: sticky; top: 0; z-index: 5; display: flex; background: var(--bg); border-bottom: 1px solid var(--line); }
+  #headLeft { position: sticky; left: 0; z-index: 6; flex: none; display: flex; align-items: flex-end;
+    background: var(--bg-2); border-right: 1px solid var(--line-2); height: 46px; }
+  #headTime { position: relative; height: 46px; flex: none; background: var(--bg-2); }
+  .hcell { padding: 0 6px 7px; font-size: 11px; font-weight: 600; color: var(--text-2); flex: none; overflow: hidden; white-space: nowrap; }
+  .tier { position: absolute; left: 0; right: 0; height: 23px; }
+  .tier.top { top: 0; border-bottom: 1px solid var(--line); }
+  .tier.bottom { top: 23px; }
+  .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--line); font-size: 11px;
+    color: var(--text-2); padding: 4px 0 0 4px; white-space: nowrap; overflow: hidden; }
+  .tick.day { text-align: center; padding-left: 0; }
+  .tick.nonwork { background: rgba(0,0,0,.035); }
+  .tick.today { color: var(--accent-2); font-weight: 700; }
+  #body { display: flex; }
+  #left { position: sticky; left: 0; z-index: 4; flex: none; background: var(--bg); border-right: 1px solid var(--line-2); }
+  .row { display: flex; align-items: center; height: 32px; border-bottom: 1px solid #f0f1f3; cursor: pointer; }
+  .row:hover, .row.hover { background: #f4f8fe; }
+  .row.parent { font-weight: 600; }
+  .cell { flex: none; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cell.id { color: var(--text-3); text-align: center; font-size: 11px; }
+  .cell.name { display: flex; align-items: center; gap: 4px; }
+  .cell.name span.n { overflow: hidden; text-overflow: ellipsis; }
+  .caret { width: 16px; height: 16px; flex: none; border: 0; background: none; cursor: pointer; color: var(--text-2);
+    display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 3px; font-size: 10px; }
+  .caret:hover { background: var(--bg-3); }
+  .addsub { visibility: hidden; margin-left: auto; border: 0; background: var(--bg-3); border-radius: 4px; width: 18px; height: 18px; cursor: pointer; color: var(--text-2); flex: none; }
+  .row:hover .addsub { visibility: visible; }
+  .cell.who { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .cell.num { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  #time { position: relative; flex: none; }
+  svg { display: block; }
+  .bar { cursor: grab; }
+  .bar.locked { cursor: pointer; }
+  .bar:hover .shape { filter: brightness(.95); }
+  .bar .handle { cursor: ew-resize; fill: transparent; }
+  .dragging, .dragging * { cursor: grabbing !important; }
+  .lbl { font-size: 11px; fill: var(--text-2); pointer-events: none; }
+  .dep { fill: none; stroke: #8a8f96; stroke-width: 1.2; }
+  .dep.hl { stroke: var(--accent); stroke-width: 2; }
+  #tip { position: fixed; pointer-events: none; background: #24292f; color: #fff; font-size: 12px; padding: 6px 9px;
+    border-radius: 6px; display: none; z-index: 40; white-space: nowrap; line-height: 1.45; }
+</style>
+</head>
+<body data-sheet="<?= sheetName ?>">
+  <div class="toolbar">
+    <h1>Gantt</h1>
+    <select class="input" id="project"></select>
+    <div class="seg" id="zoom">
+      <button data-z="day">Days</button><button data-z="week">Weeks</button><button data-z="month">Months</button>
+    </div>
+    <button class="btn" id="today">Today</button>
+    <button class="btn" id="expand">Expand all</button>
+    <button class="btn" id="collapse">Collapse all</button>
+    <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="showDeps" checked> Dependencies</label>
+    <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="showCrit" checked> Critical path</label>
+    <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="showEta" checked> ETA slip</label>
+    <span class="spacer"></span>
+    <button class="btn" id="refresh">Refresh</button>
+    <button class="btn primary" id="add">+ Add task</button>
+  </div>
+  <div class="warnings" id="warnings"></div>
+  <div id="scroller">
+    <div id="canvas">
+      <div id="head"><div id="headLeft"></div><div id="headTime"></div></div>
+      <div id="body"><div id="left"></div><div id="time"></div></div>
+    </div>
+  </div>
+  <div id="tip"></div>
+<?!= include('Client') ?>
+<script>
+(function () {
+  var SHEET = document.body.getAttribute('data-sheet');
+  var ROW_H = 32;
+  var COLS = [
+    { k: 'id', label: '#', w: 38, cls: 'id' },
+    { k: 'name', label: 'Task', w: 250, cls: 'name' },
+    { k: 'assignee', label: 'Assignee', w: 110, cls: 'who' },
+    { k: 'start', label: 'Start', w: 62, cls: 'num' },
+    { k: 'end', label: 'End', w: 62, cls: 'num' },
+    { k: 'duration', label: 'Dur', w: 42, cls: 'num' }
+  ];
+  var LEFT_W = COLS.reduce(function (s, c) { return s + c.w; }, 0);
+  var ZOOM = { day: 28, week: 10, month: 3.2 };
+  var data = null, zoom = localStorage.getItem('ssZoom') || 'day';
+  var collapsed = {};
+  try { collapsed = JSON.parse(localStorage.getItem('ssCollapsed_' + SHEET) || '{}'); } catch (e) {}
+  var px, r0, r1, visible = [], firstLoad = true;
+  var esc = SW.esc;
+
+  function load(name) {
+    return SW.run('getProjectData', name || SHEET).then(function (d) { setData(d); });
+  }
+  function setData(d) {
+    data = d;
+    SHEET = d.sheetName;
+    SW.projectPicker(document.getElementById('project'), d, function (n) {
+      try { collapsed = JSON.parse(localStorage.getItem('ssCollapsed_' + n) || '{}'); } catch (e) { collapsed = {}; }
+      firstLoad = true;
+      load(n);
+    });
+    SW.showWarnings(d);
+    render();
+  }
+
+  function saveCollapsed() { localStorage.setItem('ssCollapsed_' + SHEET, JSON.stringify(collapsed)); }
+
+  function computeVisible() {
+    visible = [];
+    var hiddenBelow = null; // level at which we're hiding
+    data.tasks.forEach(function (t) {
+      if (hiddenBelow != null && t.level > hiddenBelow) return;
+      hiddenBelow = null;
+      visible.push(t);
+      if (t.hasChildren && collapsed[t.id]) hiddenBelow = t.level;
+    });
+  }
+
+  function computeRange() {
+    var min = null, max = null;
+    data.tasks.forEach(function (t) {
+      if (t.start != null && (min == null || t.start < min)) min = t.start;
+      if (t.end != null && (max == null || t.end > max)) max = t.end;
+    });
+    if (min == null) { min = data.today - 14; max = data.today + 30; }
+    min = Math.min(min, data.today); max = Math.max(max, data.today);
+    var pad = zoom === 'day' ? 7 : zoom === 'week' ? 21 : 45;
+    r0 = min - pad; r1 = max + pad * 2;
+    if (zoom === 'month') {
+      var d = SW.date(r0); r0 = Math.round(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 864e5);
+    } else {
+      while (SW.dow(r0) !== 1) r0--; // start on a Monday
+    }
+    var minW = (document.getElementById('scroller').clientWidth - LEFT_W) / ZOOM[zoom];
+    if (r1 - r0 < minW) r1 = r0 + Math.ceil(minW);
+  }
+
+  function x(day) { return (day - r0) * px; }
+
+  function render() {
+    px = ZOOM[zoom];
+    document.querySelectorAll('#zoom button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-z') === zoom); });
+    if (!data.tasks.length) {
+      document.getElementById('left').innerHTML = '';
+      document.getElementById('time').innerHTML = '<div class="empty">No tasks yet. Click “+ Add task”.</div>';
+      return;
+    }
+    computeVisible();
+    computeRange();
+    var W = (r1 - r0 + 1) * px, H = visible.length * ROW_H;
+    document.getElementById('canvas').style.width = (LEFT_W + W) + 'px';
+    renderLeft();
+    renderHeader(W);
+    renderChart(W, H);
+    if (firstLoad) {
+      firstLoad = false;
+      document.getElementById('scroller').scrollLeft = Math.max(0, x(data.today) - 160);
+    }
+  }
+
+  function renderLeft() {
+    var hl = document.getElementById('headLeft');
+    hl.style.width = LEFT_W + 'px';
+    hl.innerHTML = COLS.map(function (c) { return '<div class="hcell" style="width:' + c.w + 'px">' + c.label + '</div>'; }).join('');
+    var el = document.getElementById('left');
+    el.style.width = LEFT_W + 'px';
+    el.innerHTML = visible.map(function (t, i) {
+      return '<div class="row' + (t.hasChildren ? ' parent' : '') + '" data-i="' + i + '">' + COLS.map(function (c) {
+        var v;
+        if (c.k === 'name') {
+          v = '<span style="width:' + (t.level * 16) + 'px;flex:none"></span>' +
+            (t.hasChildren ? '<button class="caret" data-c="' + esc(t.id) + '">' + (collapsed[t.id] ? '▶' : '▼') + '</button>' : '<span style="width:16px;flex:none"></span>') +
+            '<span class="n" title="' + esc(t.name) + '">' + esc(t.name) + '</span>' +
+            '<button class="addsub" title="Add subtask" data-a="' + esc(t.id) + '">+</button>';
+        } else if (c.k === 'assignee') {
+          v = t.assignee ? SW.avatar(t.assignee) + '<span>' + esc(SW.displayName(t.assignee)) + '</span>' : '';
+        } else if (c.k === 'start' || c.k === 'end') {
+          v = SW.fmt(t[c.k]);
+        } else if (c.k === 'duration') {
+          v = t.duration == null ? '' : t.duration + 'd';
+        } else v = esc(t[c.k]);
+        return '<div class="cell ' + c.cls + '" style="width:' + c.w + 'px">' + v + '</div>';
+      }).join('') + '</div>';
+    }).join('');
+  }
+
+  function renderHeader(W) {
+    var top = [], bottom = [];
+    var ht = document.getElementById('headTime');
+    ht.style.width = W + 'px';
+    var d, dt;
+    if (zoom === 'month') {
+      for (d = r0; d <= r1; d++) {
+        dt = SW.date(d);
+        if (dt.getUTCDate() === 1) {
+          if (dt.getUTCMonth() === 0 || d === r0) top.push({ d: d, label: String(dt.getUTCFullYear()) });
+          bottom.push({ d: d, label: SW.MONTHS[dt.getUTCMonth()] });
+        }
+      }
+    } else {
+      for (d = r0; d <= r1; d++) {
+        dt = SW.date(d);
+        if (dt.getUTCDate() === 1 || d === r0) top.push({ d: d, label: SW.MONTHS[dt.getUTCMonth()] + ' ' + dt.getUTCFullYear() });
+        if (zoom === 'day') bottom.push({ d: d, label: SW.DOWS[dt.getUTCDay()][0] + ' ' + dt.getUTCDate(), day: true });
+        else if (SW.dow(d) === 1) bottom.push({ d: d, label: dt.getUTCDate() + ' ' + SW.MONTHS[dt.getUTCMonth()] });
+      }
+    }
+    var ticks = function (list, cls) {
+      return list.map(function (t, i) {
+        var next = i + 1 < list.length ? list[i + 1].d : r1 + 1;
+        var extra = '';
+        if (t.day) {
+          if (!SW.isWorking(t.d, data.settings)) extra += ' nonwork';
+          if (t.d === data.today) extra += ' today';
+        }
+        return '<div class="tick' + (t.day ? ' day' : '') + extra + '" style="left:' + x(t.d) + 'px;width:' + ((next - t.d) * px) + 'px">' + esc(t.label) + '</div>';
+      }).join('');
+    };
+    ht.innerHTML = '<div class="tier top">' + ticks(top) + '</div><div class="tier bottom">' + ticks(bottom) + '</div>';
+  }
+
+  function renderChart(W, H) {
+    var s = [];
+    s.push('<svg id="svg" width="' + W + '" height="' + H + '" xmlns="http://www.w3.org/2000/svg">');
+    s.push('<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+      '<path d="M0,0 L8,4 L0,8 z" fill="#8a8f96"/></marker>' +
+      '<marker id="arrowHl" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+      '<path d="M0,0 L8,4 L0,8 z" fill="#257de0"/></marker>' +
+      '<pattern id="slipHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+      '<rect width="6" height="6" fill="#fbe0e0"/><line x1="0" y1="0" x2="0" y2="6" stroke="#dc3c3d" stroke-width="2"/></pattern></defs>');
+    var showCrit = document.getElementById('showCrit').checked, showEta = document.getElementById('showEta').checked;
+    // non-working days
+    if (zoom !== 'month') {
+      for (var d = r0; d <= r1; d++) {
+        if (!SW.isWorking(d, data.settings)) s.push('<rect x="' + x(d) + '" y="0" width="' + px + '" height="' + H + '" fill="rgba(0,0,0,.035)"/>');
+      }
+    }
+    // grid lines (weeks / months)
+    for (var g = r0; g <= r1; g++) {
+      var gd = SW.date(g);
+      var line = zoom === 'month' ? gd.getUTCDate() === 1 : SW.dow(g) === 1;
+      if (line) s.push('<line x1="' + x(g) + '" x2="' + x(g) + '" y1="0" y2="' + H + '" stroke="#eceef1"/>');
+    }
+    // row separators + hover bands
+    visible.forEach(function (t, i) {
+      s.push('<rect class="band" data-i="' + i + '" x="0" y="' + (i * ROW_H) + '" width="' + W + '" height="' + ROW_H + '" fill="transparent"/>');
+      s.push('<line x1="0" x2="' + W + '" y1="' + ((i + 1) * ROW_H - 0.5) + '" y2="' + ((i + 1) * ROW_H - 0.5) + '" stroke="#f0f1f3"/>');
+    });
+    // today
+    var tx = x(data.today) + px / 2;
+    s.push('<line x1="' + tx + '" x2="' + tx + '" y1="0" y2="' + H + '" stroke="#257de0" stroke-width="1.5" stroke-dasharray="4 3"/>');
+
+    var pos = {};
+    visible.forEach(function (t, i) {
+      if (t.start == null || t.end == null) return;
+      pos[t.id] = { x1: x(t.start), x2: x(t.end + 1), y: i * ROW_H + ROW_H / 2, milestone: Number(t.duration) === 0 && !t.hasChildren };
+    });
+    // dependencies
+    if (document.getElementById('showDeps').checked) {
+      visible.forEach(function (t) {
+        var to = pos[t.id];
+        if (!to) return;
+        t.preds.forEach(function (p) {
+          var from = pos[p.id];
+          if (!from) return;
+          s.push('<path class="dep" data-from="' + esc(p.id) + '" data-to="' + esc(t.id) + '" d="' + depPath(from, to, p.type) + '" marker-end="url(#arrow)"/>');
+        });
+      });
+    }
+    // bars
+    visible.forEach(function (t, i) {
+      var p = pos[t.id];
+      if (!p) return;
+      var y = i * ROW_H;
+      var c = SW.statusStyle(t.status, data).bar;
+      var label = [t.assignee ? SW.displayName(t.assignee) : '', t.hasChildren || t.pct ? Math.round(t.pct * 100) + '%' : ''].filter(String).join(' · ');
+      if (t.hasChildren) {
+        var w = Math.max(p.x2 - p.x1, 2);
+        s.push('<g class="bar locked" data-id="' + esc(t.id) + '">' +
+          '<rect class="shape" x="' + p.x1 + '" y="' + (y + 11) + '" width="' + w + '" height="7" fill="#24292f" rx="1"/>' +
+          '<rect x="' + p.x1 + '" y="' + (y + 11) + '" width="' + (w * (t.pct || 0)) + '" height="7" fill="#8a8f96" rx="1" opacity=".9"/>' +
+          '<path d="M' + p.x1 + ',' + (y + 18) + ' l0,6 l6,-6 z" fill="#24292f"/>' +
+          '<path d="M' + p.x2 + ',' + (y + 18) + ' l0,6 l-6,-6 z" fill="#24292f"/></g>');
+        s.push('<text class="lbl" x="' + (p.x2 + 8) + '" y="' + (y + 19) + '">' + esc(label) + '</text>');
+      } else if (p.milestone) {
+        var cx = p.x1 + px / 2, cy = y + ROW_H / 2;
+        s.push('<g class="bar locked" data-id="' + esc(t.id) + '"><path class="shape" d="M' + cx + ',' + (cy - 8) + ' l8,8 l-8,8 l-8,-8 z" fill="' + (showCrit && t.critical ? '#dc3c3d' : '#24292f') + '" stroke="#fff" stroke-width="2"/></g>');
+        var msLabel = SW.fmt(t.start) + (label ? ' · ' + label : ''), lx = cx + 12;
+        if (showEta && t.eStart != null && t.eStart > t.start) {
+          var ex = x(t.eStart) + px / 2;
+          s.push('<path d="M' + ex + ',' + (cy - 7) + ' l7,7 l-7,7 l-7,-7 z" fill="#fff" stroke="#dc3c3d" stroke-width="1.5" stroke-dasharray="2 1.5"/>');
+          msLabel += ' · ETA ' + SW.fmt(t.eStart) + (t.variance ? ' (+' + t.variance + 'd)' : '');
+          lx = ex + 12;
+        }
+        s.push('<text class="lbl" x="' + lx + '" y="' + (cy + 4) + '">' + esc(msLabel) + '</text>');
+      } else {
+        var bw = Math.max(p.x2 - p.x1 - 2, 3), bx = p.x1 + 1;
+        var crit = showCrit && t.critical;
+        // ETA tail: the part of the forecast that runs past the planned end.
+        if (showEta && t.eEnd != null && t.eEnd > t.end) {
+          var sx = Math.max(x(t.end + 1), x(t.eStart));
+          s.push('<rect x="' + sx + '" y="' + (y + 9) + '" width="' + Math.max(2, x(t.eEnd + 1) - sx - 1) + '" height="14" rx="3" fill="url(#slipHatch)" opacity=".9"/>');
+          if (t.eStart > t.start) {
+            s.push('<rect x="' + (x(t.eStart) + 1) + '" y="' + (y + 9) + '" width="' + Math.max(2, Math.min(x(t.eEnd + 1), x(t.eStart) + bw) - x(t.eStart) - 2) + '" height="14" rx="3" fill="none" stroke="#dc3c3d" stroke-dasharray="3 2"/>');
+          }
+          label = (label ? label + ' · ' : '') + 'ETA ' + SW.fmt(t.eEnd) + ' (+' + t.variance + 'd)';
+          p.x2 = Math.max(p.x2, x(t.eEnd + 1));
+        }
+        s.push('<g class="bar' + (t.driven ? ' driven' : '') + '" data-id="' + esc(t.id) + '">' +
+          '<rect class="shape" x="' + bx + '" y="' + (y + 7) + '" width="' + bw + '" height="18" rx="4" fill="' + c + '" fill-opacity=".38"' + (crit ? ' stroke="#dc3c3d" stroke-width="2"' : '') + '/>' +
+          '<rect class="prog" x="' + bx + '" y="' + (y + 7) + '" width="' + (bw * Math.min(1, t.pct || 0)) + '" height="18" rx="4" fill="' + c + '"/>' +
+          '<rect class="handle" x="' + (bx + bw - 7) + '" y="' + (y + 7) + '" width="9" height="18"/></g>');
+        s.push('<text class="lbl" x="' + (p.x2 + 6) + '" y="' + (y + 20) + '">' + esc(label) + '</text>');
+      }
+    });
+    s.push('</svg>');
+    var time = document.getElementById('time');
+    time.style.width = W + 'px';
+    time.innerHTML = s.join('');
+  }
+
+  /** Elbow path between two bars. type: FS | SS | FF | SF */
+  function depPath(a, b, type) {
+    var fromEnd = type === 'FS' || type === 'FF';
+    var toStart = type === 'FS' || type === 'SS';
+    var sx = fromEnd ? (a.milestone ? a.x1 + px / 2 + 8 : a.x2) : (a.milestone ? a.x1 + px / 2 - 8 : a.x1);
+    var ex = toStart ? (b.milestone ? b.x1 + px / 2 - 8 : b.x1) : (b.milestone ? b.x1 + px / 2 + 8 : b.x2);
+    var sdir = fromEnd ? 1 : -1, edir = toStart ? 1 : -1; // travel direction into target
+    var p1 = sx + sdir * 8, pre = ex - edir * 8;
+    if (b.y === a.y) return 'M' + sx + ',' + a.y + ' H' + ex;
+    if ((edir === 1 && p1 <= pre) || (edir === -1 && p1 >= pre)) {
+      if (sdir === edir) return 'M' + sx + ',' + a.y + ' H' + p1 + ' V' + b.y + ' H' + ex;
+    }
+    var mid = b.y + (b.y > a.y ? -ROW_H / 2 : ROW_H / 2);
+    return 'M' + sx + ',' + a.y + ' H' + p1 + ' V' + mid + ' H' + pre + ' V' + b.y + ' H' + ex;
+  }
+
+  function taskById(id) { return data.tasks.filter(function (t) { return t.id === id; })[0]; }
+
+  /* ---------------- interactions ---------------- */
+  document.getElementById('left').addEventListener('click', function (e) {
+    var caret = e.target.closest('.caret');
+    if (caret) {
+      var id = caret.getAttribute('data-c');
+      collapsed[id] = !collapsed[id];
+      if (!collapsed[id]) delete collapsed[id];
+      saveCollapsed(); render(); return;
+    }
+    var add = e.target.closest('.addsub');
+    if (add) {
+      var parent = taskById(add.getAttribute('data-a'));
+      SW.openTaskModal(null, data, setData, { parentId: parent.id, start: parent.start != null ? parent.start : data.today });
+      return;
+    }
+    var row = e.target.closest('.row');
+    if (row) SW.openTaskModal(visible[Number(row.getAttribute('data-i'))], data, setData);
+  });
+
+  // Cross-highlight rows between the table and the chart.
+  function hoverRow(i) {
+    document.querySelectorAll('.row.hover').forEach(function (r) { r.classList.remove('hover'); });
+    document.querySelectorAll('.band').forEach(function (b) { b.setAttribute('fill', 'transparent'); });
+    if (i == null) return;
+    var r = document.querySelector('.row[data-i="' + i + '"]');
+    if (r) r.classList.add('hover');
+    var b = document.querySelector('.band[data-i="' + i + '"]');
+    if (b) b.setAttribute('fill', '#f4f8fe');
+  }
+  document.getElementById('scroller').addEventListener('mousemove', function (e) {
+    if (drag) return;
+    var body = document.getElementById('body').getBoundingClientRect();
+    var i = Math.floor((e.clientY - body.top) / ROW_H);
+    hoverRow(i >= 0 && i < visible.length && e.clientY > body.top ? i : null);
+    var g = e.target.closest && e.target.closest('.bar');
+    var tip = document.getElementById('tip');
+    if (g) {
+      var t = taskById(g.getAttribute('data-id'));
+      tip.innerHTML = '<b>' + esc(t.name) + '</b><br>' + SW.fmt(t.start, true) + ' → ' + SW.fmt(t.end, true) +
+        ' · ' + (t.duration == null ? '' : t.duration + 'd') + '<br>' + esc(t.status || '—') + ' · ' + Math.round((t.pct || 0) * 100) + '%' +
+        (t.assignee ? '<br>' + esc(t.assignee) : '') + (t.predecessors ? '<br>Depends on: ' + esc(t.predecessors) : '') +
+        (t.eEnd != null && t.eEnd !== t.end ? '<br>ETA: ' + SW.fmt(t.eStart, true) + ' → ' + SW.fmt(t.eEnd, true) + (t.variance ? ' (' + (t.variance > 0 ? '+' : '') + t.variance + 'd)' : '') : '') +
+        (t.float != null ? '<br>Float: ' + t.float + 'd' + (t.critical ? ' · critical' : '') : '') +
+        (t.calendar ? '<br>Calendar: ' + esc(t.calendar) : '');
+      showTip(e);
+      highlightDeps(t.id);
+    } else {
+      tip.style.display = 'none';
+      highlightDeps(null);
+    }
+  });
+  document.getElementById('scroller').addEventListener('mouseleave', function () {
+    hoverRow(null); document.getElementById('tip').style.display = 'none';
+  });
+  function showTip(e) {
+    var tip = document.getElementById('tip');
+    tip.style.display = 'block';
+    var left = e.clientX + 14, top = e.clientY + 14;
+    if (left + tip.offsetWidth > window.innerWidth - 8) left = e.clientX - tip.offsetWidth - 14;
+    if (top + tip.offsetHeight > window.innerHeight - 8) top = e.clientY - tip.offsetHeight - 14;
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  }
+  function highlightDeps(id) {
+    document.querySelectorAll('.dep').forEach(function (p) {
+      var on = id != null && (p.getAttribute('data-from') === id || p.getAttribute('data-to') === id);
+      p.classList.toggle('hl', on);
+      p.setAttribute('marker-end', on ? 'url(#arrowHl)' : 'url(#arrow)');
+    });
+  }
+
+  // Drag to move / resize bars.
+  var drag = null;
+  document.getElementById('time').addEventListener('mousedown', function (e) {
+    var g = e.target.closest('.bar');
+    if (!g || e.button !== 0) return;
+    var t = taskById(g.getAttribute('data-id'));
+    var resize = e.target.classList.contains('handle');
+    var locked = g.classList.contains('locked');
+    drag = { g: g, t: t, x0: e.clientX, resize: resize, locked: locked, dd: 0, moved: false,
+      shape: g.querySelector('.shape'), prog: g.querySelector('.prog'), handle: g.querySelector('.handle') };
+    if (drag.shape) { drag.sx = +drag.shape.getAttribute('x'); drag.sw = +drag.shape.getAttribute('width'); }
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x0;
+    if (Math.abs(dx) > 3) drag.moved = true;
+    if (!drag.moved || drag.locked) return;
+    document.body.classList.add('dragging');
+    drag.dd = Math.round(dx / px);
+    var t = drag.t, tip = document.getElementById('tip');
+    if (drag.resize) {
+      var nw = Math.max(px - 2, drag.sw + drag.dd * px);
+      drag.shape.setAttribute('width', nw);
+      drag.prog.setAttribute('width', nw * Math.min(1, t.pct || 0));
+      drag.handle.setAttribute('x', drag.sx + nw - 7);
+      tip.innerHTML = 'End: <b>' + SW.fmt(Math.max(t.start, t.end + drag.dd), true) + '</b>';
+    } else {
+      var nx = drag.sx + drag.dd * px;
+      drag.shape.setAttribute('x', nx);
+      drag.prog.setAttribute('x', nx);
+      drag.handle.setAttribute('x', nx + drag.sw - 7);
+      tip.innerHTML = 'Start: <b>' + SW.fmt(t.start + drag.dd, true) + '</b>';
+    }
+    showTip(e);
+  });
+  window.addEventListener('mouseup', function () {
+    if (!drag) return;
+    var d = drag; drag = null;
+    document.body.classList.remove('dragging');
+    document.getElementById('tip').style.display = 'none';
+    if (!d.moved) { SW.openTaskModal(d.t, data, setData); return; }
+    if (d.locked) {
+      SW.toast(d.t.hasChildren ? 'Parent rows follow their children — drag phases in the Roadmap.' : 'Open the milestone to change its date.');
+      return;
+    }
+    if (!d.dd) { render(); return; }
+    var changes = d.resize ? { end: Math.max(d.t.start, d.t.end + d.dd) } : { start: d.t.start + d.dd };
+    SW.run('updateTask', SHEET, d.t.id, changes).then(setData, render);
+  });
+
+  /* ---------------- toolbar ---------------- */
+  document.getElementById('zoom').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    var sc = document.getElementById('scroller');
+    var centerDay = r0 + (sc.scrollLeft + (sc.clientWidth - LEFT_W) / 2) / px;
+    zoom = b.getAttribute('data-z');
+    localStorage.setItem('ssZoom', zoom);
+    render();
+    sc.scrollLeft = Math.max(0, x(centerDay) - (sc.clientWidth - LEFT_W) / 2);
+  });
+  document.getElementById('today').onclick = function () {
+    var sc = document.getElementById('scroller');
+    sc.scrollLeft = Math.max(0, x(data.today) - (sc.clientWidth - LEFT_W) / 2);
+  };
+  document.getElementById('expand').onclick = function () { collapsed = {}; saveCollapsed(); render(); };
+  document.getElementById('collapse').onclick = function () {
+    data.tasks.forEach(function (t) { if (t.hasChildren) collapsed[t.id] = true; });
+    saveCollapsed(); render();
+  };
+  document.getElementById('showDeps').onchange = render;
+  document.getElementById('showCrit').onchange = render;
+  document.getElementById('showEta').onchange = render;
+  document.getElementById('refresh').onclick = function () { load(); };
+  document.getElementById('add').onclick = function () { SW.openTaskModal(null, data, setData); };
+  window.addEventListener('resize', function () { if (data) render(); });
+
+  load();
+})();
+</script>
+</body>
+</html>
